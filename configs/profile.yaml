@@ -1,0 +1,35 @@
+# Profile agent settings (owner: Member 2). Every number the Profile agent uses lives here.
+
+model:
+  primary: openai/gpt-oss-20b       # fast, free, supports strict structured output (spec section 6)
+  fallback: openai/gpt-oss-120b     # used when the primary hits its rate limit (429)
+  reasoning_effort: low
+  temperature: 0
+
+chunking:
+  max_chars: 5000                   # keeps every LLM call far below the 6,000-token limit
+
+extraction:
+  coverage_target: 0.90             # extracted fields must cover this share of the CV words
+  max_retries_per_chunk: 1          # each retry costs one more LLM call
+  max_skills: 150
+
+# A model answer is kept only if this share of its words is found in the CV text.
+grounding:
+  bullet: 0.85
+  title: 0.80                       # job title, organization, degree, institution
+  headline: 0.80
+  summary: 0.85
+  certification: 0.85
+  skill: 1.0                        # every word of a skill must be in the CV
+
+# parse_confidence = weighted sum. The Supervisor asks the user below min_parse_confidence
+# (configs/supervisor.yaml).
+confidence:
+  weight_coverage: 0.40
+  weight_sections: 0.30             # experience-or-projects, education, skills present
+  weight_grounded: 0.15             # share of items that passed the grounding check
+  weight_chunks_ok: 0.15            # share of LLM calls that succeeded
+  cap_without_experience: 0.55      # no experience and no projects -> never above this
+  cap_low_coverage: 0.50            # coverage below low_coverage_below -> never above this
+  low_coverage_below: 0.50

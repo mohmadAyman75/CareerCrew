@@ -1,0 +1,44 @@
+Omar Fathy Ibrahim
+Backend Engineer
+Cairo, Egypt | omar.fathy@example.com | +20 100 123 4567
+linkedin.com/in/omar-fathy-example | github.com/omarfathy-example
+Date of Birth: 12/05/1999
+Nationality: Egyptian
+Military Status: Completed
+
+SUMMARY
+Backend engineer with 3 years of experience building REST APIs and data pipelines in Python.
+
+TECHNICAL SKILLS
+Languages: Python, SQL, JavaScript
+Frameworks: FastAPI, Django
+Tools: Docker, Git, PostgreSQL, Redis
+
+WORK EXPERIENCE
+Backend Engineer - Nile Tech Solutions, Cairo
+Mar 2023 - Present
+- Built FastAPI services handling 2 million requests per day with PostgreSQL and Redis.
+- Reduced average API latency from 420 ms to 180 ms by adding Redis caching.
+- Containerized 6 services with Docker and automated deployments with GitHub Actions.
+
+Junior Software Engineer - Delta Systems, Giza
+Jul 2021 - Feb 2023
+- Developed Django REST endpoints for an inventory platform used by 40 stores.
+- Wrote unit tests that raised coverage from 55% to 85%.
+
+PROJECTS
+Job Alert Bot
+- Python bot that scrapes public job feeds and sends daily email digests to 300 subscribers.
+- Deployed with Docker on a small cloud VM.
+
+EDUCATION
+B.Sc. in Computer Engineering - Cairo University
+2016 - 2021
+GPA: 3.5 / 4.0
+
+CERTIFICATIONS
+AWS Certified Cloud Practitioner
+Meta Back-End Developer Professional Certificate
+
+LANGUAGES
+Arabic (native), English (fluent)
