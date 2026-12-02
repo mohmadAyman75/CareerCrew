@@ -31,6 +31,7 @@ CareerCrew uses a hub-and-spoke LangGraph architecture where a central **Supervi
 - **ATS DOCX & Headless PDF Export (`tools/docx_export.py`)**: Generates single-column ATS-compatible `.docx` documents with 0.65-inch (46.8 pt) margins, Calibri/Aptos typography hierarchy, bottom-bordered section headings, optional `[src: ...]` provenance tags, PII contact block restoration (`profile_meta`), and headless LibreOffice PDF conversion.
 - **Pluggable Fake/Real Registry (`graph/registry.py`)**: Every agent can be toggled between `fake` and `real` in `configs/agents.yaml`, enabling full end-to-end graph testing offline.
 - **Evaluation & Verification Harness (`evaluation/`, `tests/`)**: Automated contract tests, graph routing tests, agent unit tests, and evaluation scaffolding.
+- **Critic Verification (`agents/critic/`, `tools/match_score.py`)**: Member 5 evidence checking, deterministic match scoring, strict Critique output, and adversarial evaluation.
 
 ---
 

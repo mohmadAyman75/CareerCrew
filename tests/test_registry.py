@@ -30,9 +30,14 @@ def test_bad_mode_raises():
         get_agent("profile", modes=ALL_FAKE | {"profile": "maybe"})
 
 
-def test_real_agent_that_does_not_exist_yet_raises():
-    with pytest.raises(ModuleNotFoundError):
-        get_agent("profile", modes=ALL_FAKE | {"profile": "real"})
+def test_real_profile_agent_loads():
+    run = get_agent("profile", modes=ALL_FAKE | {"profile": "real"})
+    assert callable(run)
+
+
+def test_real_critic_agent_loads():
+    run = get_agent("critic", modes=ALL_FAKE | {"critic": "real"})
+    assert callable(run)
 
 
 def test_unknown_scenario_raises():
