@@ -32,7 +32,7 @@ from typing import Any
 from agents.profile import grounding, llm_client
 from agents.profile.builder import build_candidate_profile, merge_extractions
 from agents.profile.chunking import DEFAULT_MAX_CHARS, Chunk, plan_chunks
-from agents.profile.llm_output import ProfileExtractionOut
+from agents.profile.llm_schemas import ProfileExtractionOut
 from agents.profile.settings import MIN_PARSE_CONFIDENCE, SETTINGS
 from agents.profile.textprep import clean_text
 from agents.profile.tools import (
@@ -42,6 +42,8 @@ from agents.profile.tools import (
     redact_pii,
     split_contact_block,
 )
+from core.events import make_event
+from core.prompts import read_prompt
 from graph.validate import require
 from schemas.profile import CandidateProfile
 
@@ -67,7 +69,7 @@ def _fill(template: str, values: dict[str, str]) -> str:
 
 def render_system() -> str:
     """Static instructions first, so Groq prompt caching applies (spec 6.4)."""
-    return (_PROMPT_DIR / "system.md").read_text(encoding="utf-8")
+    return read_prompt(_PROMPT_DIR, "system.md")
 
 
 def render_task(chunk: Chunk, retry_lines: list[str] | None = None) -> str:
@@ -78,7 +80,7 @@ def render_task(chunk: Chunk, retry_lines: list[str] | None = None) -> str:
             "\nCorrection: your previous answer missed content. Make sure these CV lines "
             f"end up in the correct field, copied verbatim:\n{lines}\n"
         )
-    template = (_PROMPT_DIR / "task.md").read_text(encoding="utf-8")
+    template = read_prompt(_PROMPT_DIR, "task.md")
     return _fill(template, {
         "kinds": ", ".join(chunk.kinds), "retry_block": retry_block, "cv_chunk": chunk.render()})
 
@@ -175,7 +177,7 @@ def _empty_profile() -> CandidateProfile:
 
 def _event(message: str, status: str, **data: Any) -> dict[str, Any]:
     """One line for the UI timeline: the team's {"agent", "message"} plus status and data."""
-    return {"agent": AGENT_NAME, "message": message, "status": status, "data": data}
+    return make_event(AGENT_NAME, message, status=status, data=data)
 
 
 # --------------------------------------------------------------------------- entry point

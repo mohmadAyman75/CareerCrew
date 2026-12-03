@@ -8,7 +8,7 @@ from pathlib import Path
 
 from agents.profile import agent as profile_agent
 from agents.profile.chunking import plan_chunks
-from agents.profile.llm_output import ProfileExtractionOut
+from agents.profile.llm_schemas import ProfileExtractionOut
 from schemas.base import StrictBase
 from schemas.profile import CandidateProfile
 from tools.cv_sections import detect_sections

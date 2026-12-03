@@ -7,7 +7,7 @@ import pytest
 from agents.profile import agent as profile_agent
 from agents.profile.agent import ProfileExtractionError, run
 from agents.profile.llm_client import LLMConfigurationError
-from agents.profile.llm_output import ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import ExperienceOut, ProfileExtractionOut
 from schemas.profile import CandidateProfile
 from tests.profile.helpers import (
     JOB1,

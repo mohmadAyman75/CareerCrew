@@ -41,12 +41,20 @@ CareerCrew/
 ├── agents/
 │   ├── fakes.py                     # Deterministic fake agents for offline graph testing
 │   ├── supervisor/                  # Member 1: checks, phase, router, actions
+│   ├── profile/                     # Member 2: CV -> CandidateProfile, grounding, chunking
 │   ├── interview/                   # Member 6: interview planner and answer evaluator
 │   └── writer/                      # Member 4: Resume Writer Agent, delta-repair, prompts
 ├── api/                             # FastAPI backend service
+├── config.py                        # Project root path and load_yaml() for configs/
+├── core/                            # Shared runtime code used by every agent
+│   ├── env.py                       # Loads <root>/.env once
+│   ├── llm.py                       # The one place that talks to Groq (errors, fallback models)
+│   ├── events.py                    # make_event(): one line for the UI timeline
+│   └── prompts.py                   # read_prompt(): reads agents/<name>/prompts/*.md
 ├── configs/
 │   ├── agents.yaml                  # Fake/real toggle per worker agent
-│   └── supervisor.yaml              # Supervisor thresholds and limits
+│   ├── supervisor.yaml              # Supervisor thresholds and limits
+│   └── profile.yaml, interview.yaml, writer.yaml   # Per-agent model settings and numbers
 ├── data/
 │   └── samples/                     # Synthetic CV and sample job descriptions
 ├── docker/
@@ -75,6 +83,13 @@ CareerCrew/
 │   └── interview/                   # Question bank and scoring helpers
 └── ui/                              # Frontend user interface
 ```
+
+### Conventions for agents
+
+- Every agent lives in `agents/<name>/` with the same files: `__init__.py` (exports `run`), `README.md`, `agent.py` (`run(state) -> dict`, loaded by `graph/registry.py`), `llm_client.py` (thin adapter over `core/llm.py`), `llm_schemas.py` (strict output models on `schemas.base.StrictBase`) and `prompts/*.md`.
+- `core/` is shared runtime code, `tools/` holds deterministic tools any agent may call, and `agents/<name>/` holds only that agent's own logic.
+- Every LLM call goes through `core/llm.py`. Every model name and number lives in `configs/<name>.yaml`, not in the code.
+- Timeline events are built with `core.events.make_event(agent, message, **extra)`.
 
 ---
 

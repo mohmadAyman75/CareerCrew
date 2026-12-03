@@ -8,6 +8,7 @@ apply_answer()  turns the user's answer into a state update
 
 from langgraph.types import interrupt
 
+from core.events import make_event
 from graph.validate import require, require_dict
 from schemas.routing import Question, RoutingDecision
 
@@ -39,8 +40,8 @@ RESET_RESULTS = {
 
 
 def event(message: str, agent: str = "supervisor") -> dict:
-    """One line for the UI timeline."""
-    return {"agent": agent, "message": message}
+    """One line for the UI timeline (see core/events.py)."""
+    return make_event(agent, message)
 
 
 # ---------------- Routing ----------------

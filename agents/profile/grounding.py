@@ -16,7 +16,7 @@ from collections.abc import Iterable
 
 from agents.profile.cleaning import clean_bullet, clean_skill_list
 from agents.profile.settings import SETTINGS
-from agents.profile.llm_output import EducationOut, ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import EducationOut, ExperienceOut, ProfileExtractionOut
 
 COVERAGE_TARGET: float = SETTINGS["extraction"]["coverage_target"]
 _G = SETTINGS["grounding"]

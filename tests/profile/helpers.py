@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from agents.profile.llm_output import EducationOut, ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import EducationOut, ExperienceOut, ProfileExtractionOut
 from tools.pii import split_contact_block
 
 HERE = Path(__file__).resolve().parent

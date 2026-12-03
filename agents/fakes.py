@@ -20,6 +20,7 @@ import json
 from collections.abc import Callable
 
 from config import ROOT
+from core.events import make_event
 from graph.validate import require
 from schemas.critique import Critique
 from schemas.interview import InterviewTurn
@@ -52,8 +53,8 @@ def load_fixture(name: str):
 
 
 def event(agent: str, message: str) -> dict:
-    """One line for the UI timeline."""
-    return {"agent": agent, "message": message}
+    """One line for the UI timeline (see core/events.py)."""
+    return make_event(agent, message)
 
 
 # ---------------- The 5 fake agents ----------------

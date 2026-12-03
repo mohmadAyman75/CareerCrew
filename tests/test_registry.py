@@ -32,7 +32,7 @@ def test_bad_mode_raises():
 
 def test_real_agent_that_does_not_exist_yet_raises():
     with pytest.raises(ModuleNotFoundError):
-        get_agent("profile", modes=ALL_FAKE | {"profile": "real"})
+        get_agent("job_intel", modes=ALL_FAKE | {"job_intel": "real"})
 
 
 def test_unknown_scenario_raises():

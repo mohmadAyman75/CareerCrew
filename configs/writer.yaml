@@ -1,0 +1,6 @@
+# Resume Writer settings (owner: Member 4). Read by agents/writer/agent.py:get_default_llm().
+
+model:
+  primary: openai/gpt-oss-120b
+  temperature: 0.4
+  reasoning_effort: medium

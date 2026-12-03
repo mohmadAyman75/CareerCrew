@@ -19,6 +19,8 @@ from langgraph.types import interrupt
 
 from agents.interview.llm_client import LLMUnavailableError, structured_call
 from agents.interview.llm_schemas import AnswerEvalOut, QuestionPlanOut
+from core.events import make_event
+from core.prompts import read_prompt
 from graph.validate import require_dict
 from schemas.interview import AnswerScore, InterviewTurn
 from tools.interview.question_bank import search_question_bank
@@ -30,11 +32,11 @@ AGENT = "interview"
 
 
 def _prompt(name: str) -> str:
-    return (PROMPTS / name).read_text(encoding="utf-8")
+    return read_prompt(PROMPTS, name)
 
 
 def _event(message: str) -> dict:
-    return {"agent": AGENT, "message": message}
+    return make_event(AGENT, message)
 
 
 def _clamp(value: int) -> int:

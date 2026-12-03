@@ -7,7 +7,7 @@ Proves the real agent can fill the contract the other agents already depend on
 import json
 
 from agents.profile.agent import run
-from agents.profile.llm_output import EducationOut, ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import EducationOut, ExperienceOut, ProfileExtractionOut
 from config import ROOT
 from tools.document_parser import load_cv
 

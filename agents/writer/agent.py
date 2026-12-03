@@ -9,10 +9,11 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_groq import ChatGroq
 
-from agents.fakes import event
 from agents.writer.llm_schemas import DeltaRepairOutput, WriterResumeOut
+from config import load_yaml
+from core.events import make_event as event
+from core.llm import build_chat_model
 from graph.state import GraphState
 from schemas.resume import TailoredBullet, TailoredResume, TailoredSection
 
@@ -117,12 +118,9 @@ validate_draft = validate_writer_output
 
 
 def get_default_llm() -> BaseChatModel:
-    """Instantiate the Groq LLM under architectural engine constraints."""
-    return ChatGroq(
-        model="openai/gpt-oss-120b",
-        temperature=0.4,
-        model_kwargs={"reasoning_effort": "medium"},
-    )
+    """Instantiate the Groq LLM under architectural engine constraints (configs/writer.yaml)."""
+    cfg = load_yaml("writer.yaml")["model"]
+    return build_chat_model(cfg["primary"], cfg["temperature"], cfg.get("reasoning_effort"))
 
 
 class ResumeWriterAgent:

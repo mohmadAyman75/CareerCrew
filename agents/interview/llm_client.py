@@ -1,69 +1,55 @@
 """
-llm_client.py: the Interview Coach's own LLM access (self-contained).
+llm_client.py: the Interview Coach's LLM access, a thin adapter over the shared core/llm.py.
 
 One public function: structured_call(role, schema, system, user).
 Tests replace it with a stub, so no test ever calls Groq.
 
-Roles (spec section 6):
+Roles (spec section 6), settings in configs/interview.yaml -> models:
     planner  -> openai/gpt-oss-20b   (fallback openai/gpt-oss-120b), temperature 0.6
     scorer   -> openai/gpt-oss-120b  (fallback qwen/qwen3.8-27b),   temperature 0
+
+Any failure (no key, 429, timeout, bad output on every model) raises LLMUnavailableError;
+the agent catches it and uses its plain-code fallback.
 """
 
-import os
 from typing import TypeVar
 
-from dotenv import load_dotenv
-from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 
-load_dotenv()
+from config import load_yaml
+from core import llm
+from core.llm import LLMUnavailableError
+
+__all__ = ["LLMUnavailableError", "ROLES", "structured_call"]
 
 T = TypeVar("T", bound=BaseModel)
 
 ROLES = {
-    "planner": {
-        "models": ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-        "temperature": 0.6,
-        "reasoning_effort": "low",
-    },
-    "scorer": {
-        "models": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
-        "temperature": 0.0,
-        "reasoning_effort": "low",
-    },
+    role: {
+        "models": [cfg["primary"], cfg["fallback"]],
+        "temperature": float(cfg["temperature"]),
+        "reasoning_effort": cfg["reasoning_effort"],
+    }
+    for role, cfg in load_yaml("interview.yaml")["models"].items()
 }
-
-
-class LLMUnavailableError(RuntimeError):
-    """Every model for this role failed. The agent catches this and uses its fallback."""
-
-
-def _build(model_id: str, temperature: float, reasoning_effort: str):
-    kwargs = {"temperature": temperature}
-    if model_id.startswith("openai/gpt-oss"):
-        kwargs["reasoning_effort"] = reasoning_effort
-    return init_chat_model(f"groq:{model_id}", **kwargs)
 
 
 def structured_call(role: str, schema: type[T], system: str, user: str) -> T:
     """One strict structured call. Tries the main model, then the fallback."""
     if role not in ROLES:
         raise ValueError(f"Unknown role '{role}'. Known roles: {list(ROLES)}")
-    if not os.getenv("GROQ_API_KEY"):
-        raise LLMUnavailableError("GROQ_API_KEY is not set")
 
     config = ROLES[role]
-    errors: list[str] = []
-
-    for model_id in config["models"]:
-        try:
-            llm = _build(model_id, config["temperature"], config["reasoning_effort"])
-            structured = llm.with_structured_output(schema, method="json_schema", strict=True)
-            result = structured.invoke([("system", system), ("user", user)])
-            if isinstance(result, schema):
-                return result
-            return schema.model_validate(result)
-        except Exception as exc:  # 429, timeout, model removed, bad output: try the next model
-            errors.append(f"{model_id}: {type(exc).__name__}: {exc}")
-
-    raise LLMUnavailableError("; ".join(errors))
+    return llm.structured_call(
+        schema,
+        system,
+        user,
+        models=config["models"],
+        temperature=config["temperature"],
+        reasoning_effort=config["reasoning_effort"],
+        fallback_on="any",
+        wrap_errors=True,
+        coerce=True,
+        user_role="user",
+        agent="interview",
+    )

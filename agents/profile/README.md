@@ -41,7 +41,7 @@ cv_text -> clean text (page markers, hidden characters, bullets)
 `missing_sections` to tell the user what was not found.
 
 ## Files
-`agent.py` run() | `llm_client.py` the only Groq call | `llm_output.py` what the model fills (strict schema) |
+`agent.py` run() | `llm_client.py` the only Groq call | `llm_schemas.py` what the model fills (strict schema) |
 `chunking.py` | `grounding.py` coverage, grounding, evidence, confidence | `builder.py` ids and merge |
 `cleaning.py` dates and skill lists | `textprep.py` | `tools.py` | `settings.py` | `metrics.py` field-level F1 |
 `prompts/system.md`, `prompts/task.md`. Shared helpers it added: `tools/pii.py`, `tools/cv_sections.py`.

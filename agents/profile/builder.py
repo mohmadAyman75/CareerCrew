@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from agents.profile.cleaning import clean_text_field, normalize_date
 from agents.profile.grounding import link_skill_evidence
-from agents.profile.llm_output import EducationOut, ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import EducationOut, ExperienceOut, ProfileExtractionOut
 from schemas.profile import Bullet, CandidateProfile, Education, Experience, Skill
 
 SkillTriple = tuple[str, str | None, str | None]  # (raw, esco_id, label)

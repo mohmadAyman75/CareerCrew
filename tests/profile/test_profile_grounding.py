@@ -15,7 +15,7 @@ from agents.profile.grounding import (
     link_skill_evidence,
     uncovered_lines,
 )
-from agents.profile.llm_output import ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import ExperienceOut, ProfileExtractionOut
 from tools.cv_sections import detect_sections
 
 

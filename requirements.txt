@@ -1,5 +1,6 @@
-# Document parsing
+# Document parsing and export
 pypdf>=6.0
+python-docx>=1.1
 
 # LLM + agents (spec section 6.5: Groq through LangChain, orchestration with LangGraph)
 langchain>=1.0,<2
@@ -10,6 +11,9 @@ langgraph>=1.0,<2
 pydantic>=2.7,<3
 python-dotenv>=1.0
 pyyaml>=6.0
+
+# Prompt templates (Resume Writer)
+jinja2>=3.1
 
 # Tests (pytest 9.2 crashes on Python 3.10.0 with "NodeId object has no attribute _str_cache")
 pytest>=8,<9

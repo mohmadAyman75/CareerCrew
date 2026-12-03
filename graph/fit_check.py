@@ -10,6 +10,7 @@ tools/match_score.py (Member 5). The node's inputs and outputs stay the same.
 """
 
 from config import load_yaml
+from core.events import make_event
 from graph.validate import require
 from schemas.job import GapReport, JobAnalysis, SkillRequirement
 from schemas.profile import CandidateProfile
@@ -28,7 +29,7 @@ def run(state: dict) -> dict:
     return {
         "gap": gap,
         "fit_score": score,
-        "events": [{"agent": "fit_check", "message": f"Fit score {score:.0f}/100, {len(gap.missing)} skills missing"}],
+        "events": [make_event("fit_check", f"Fit score {score:.0f}/100, {len(gap.missing)} skills missing")],
     }
 
 
