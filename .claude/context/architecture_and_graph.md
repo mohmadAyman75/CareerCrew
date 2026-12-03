@@ -16,7 +16,7 @@
 | `events` | `Annotated[list[dict], operator.add]` | everyone: append only, never replace |
 
 ## Graph (`graph/builder.py`)
-- `build_graph(scenario="happy", modes=None, checkpointer=None)`; modes default = `configs/agents.yaml`
+- `build_graph(agents=None, checkpointer=None)`: always the real agents; `agents={name: run}` swaps nodes (tests only)
 - Nodes: `supervisor`, `fit_check`, `ask_user`, + `WORKER_AGENTS = ("profile","job_intel","writer","critic","interview")`
 - START → supervisor; every node → supervisor; supervisor → `next_steps(state)` via `PATH_MAP` (`"end"` → END)
 - `next_steps` with >1 item = parallel fan-out (only profile + job_intel today)
@@ -39,7 +39,7 @@ interview present → `done` if every turn scored (or `[]`: nothing could be pla
 7. `analyzed` → fit_check · `ready_to_write` → ask `low_fit` if `fit_score < min_fit_score` and not `continue_low_fit`, else writer
 8. `drafted` → critic · `rejected` and round < max_rounds → writer, `instruction` = critique feedback joined
 9. `passed`/`rejected` → interview if `approved`, else ask `approve` · `interviewing` → interview · `done` → end
-- Thresholds: `configs/supervisor.yaml` (`min_parse_confidence` 0.6, `min_fit_score` 40, `max_rounds` 3)
+- Thresholds: `configs/settings.yaml` → `session` (`min_parse_confidence` 0.6, `min_fit_score` 40, `max_rounds` 3)
 
 ## Actions (`agents/supervisor/actions.py`)
 - `route_to(state, decision)` writes `next_steps`, `instruction`, `question`, `events`; if `next_steps == ["writer"]` also `round+1`, `last_critique=critique`, `critique=None`
@@ -53,6 +53,7 @@ interview present → `done` if every turn scored (or `[]`: nothing could be pla
 `open_question(graph, session_id)` · `get_session_state(graph, session_id)`. Interview pauses use the same mechanism (payloads in agents_contracts.md)
 
 ## Registry, fit_check, validation
-- `graph/registry.py:get_agent(name, scenario="happy", modes=None)` → `agents.fakes.get_fake` or `agents.<name>.agent.run` (must be callable)
-- `graph/fit_check.py:run`: TEMPORARY exact-name match on `label or raw`; `compute_gap`, `compute_fit_score` (weights `fit_score_weights`)
+- `graph/registry.py:get_agent(name)` → `agents.<name>.agent.run` (must be callable). No fake mode, no `configs/agents.yaml`
+- `graph/fit_check.py:run`: `tools/skill_normalizer` match (matched/partial/missing); score = weighted coverage of non-empty
+  groups (`supervisor.yaml:fit_score_weights`); event `data` = breakdown + `matches`. `compute_gap`, `compute_fit_score`, `score_breakdown`
 - `graph/validate.py`: `require(state, key, type_or_tuple)` returns the value or raises KeyError/TypeError; `require_dict(state, fn_name)`

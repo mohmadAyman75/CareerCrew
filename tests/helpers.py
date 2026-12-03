@@ -5,7 +5,7 @@ Each make_*() function returns a real schema object. Pass keyword arguments
 to change a field, for example make_profile(parse_confidence=0.3).
 """
 
-from agents.fakes import load_fixture
+from tests.fakes import load_fixture
 from config import ROOT
 from schemas.critique import Critique
 from schemas.interview import InterviewTurn

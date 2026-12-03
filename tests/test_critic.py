@@ -10,7 +10,7 @@ from schemas.critique import Critique
 from schemas.job import GapReport, JobAnalysis
 from schemas.profile import CandidateProfile
 from schemas.resume import TailoredResume
-from agents.fakes import load_fixture
+from tests.fakes import load_fixture
 from tools.match_score import calculate_match_score
 
 
@@ -54,7 +54,6 @@ def review_checks(draft: TailoredResume, verdict="supported"):
         claim_checks=[
             ClaimCheckOut(
                 bullet_id=claim["bullet_id"],
-                bullet_text=claim["bullet_text"],
                 verdict=verdict,
                 reason="The supplied source profile evidence establishes this claim."
                 if verdict == "supported"
@@ -221,8 +220,7 @@ def test_adversarial_dataset_has_40_labeled_cases():
 def test_registry_loads_this_run():
     from graph.registry import get_agent
 
-    modes = {"profile": "fake", "job_intel": "fake", "writer": "fake", "critic": "real", "interview": "fake"}
-    assert get_agent("critic", modes=modes) is critic.run
+    assert get_agent("critic") is critic.run
 
 
 def test_llm_client_uses_critic_config_and_core_llm(monkeypatch):
@@ -258,10 +256,9 @@ def test_dates_from_the_cited_role_are_not_invented_numbers(profile, job, gap, d
     assert all(check.verdict == "supported" for check in result["critique"].claim_checks)
 
 
-def test_llm_verdict_is_matched_by_bullet_id_when_the_text_drifts(profile, job, gap, draft):
+def test_llm_verdict_is_matched_by_bullet_id_in_any_order(profile, job, gap, draft):
     review = review_checks(draft, verdict="supported")
-    drifted = [c.model_copy(update={"bullet_text": c.bullet_text.rstrip(".")}) for c in review.claim_checks]
-    review = review.model_copy(update={"claim_checks": drifted})
+    review = review.model_copy(update={"claim_checks": list(reversed(review.claim_checks))})
     with patch("agents.critic.agent.structured_call", return_value=review):
         result = critic.run(state(profile, job, gap, draft))
     assert all(check.verdict == "supported" for check in result["critique"].claim_checks)
@@ -357,3 +354,21 @@ def test_tracing_is_a_no_op_when_disabled(monkeypatch):
         with critic_trace("s1", "m") as trace:
             raise RuntimeError("boom")
     assert trace["status"] == "error"
+
+
+# ---------------- skill_coverage (shared with graph/fit_check.py) ----------------
+
+def test_skill_coverage_gives_partial_credit_and_ignores_case(job):
+    from tools.match_score import skill_coverage, skill_groups
+
+    must = skill_groups(job)["must"]                       # 8 must-haves in the fixture
+    gap = GapReport(matched=["python", "SCIKIT-LEARN"], partial=["Power BI"], missing=[], learning_plan=[])
+    assert skill_coverage(must, gap, partial_credit=0.5) == pytest.approx(2.5 / 8)
+    assert skill_coverage(must, gap, partial_credit=0.0) == pytest.approx(2 / 8)
+    assert skill_coverage([], gap) is None
+
+
+def test_match_score_must_dimension_uses_partial_credit(profile, job, draft):
+    gap = GapReport(matched=[], partial=["Python", "SQL"], missing=[], learning_plan=[])
+    _, breakdown = calculate_match_score(profile, job, gap, draft)
+    assert breakdown["must"] == pytest.approx(100 * 1.0 / 8)   # 2 partials x 0.5 of 8

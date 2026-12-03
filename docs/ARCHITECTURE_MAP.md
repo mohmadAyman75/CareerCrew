@@ -5,8 +5,8 @@ shared pieces every agent uses. Diagram 3 zooms into each real agent. The table 
 file in the order a request passes through it, so you can read the code top to bottom.
 
 Legend: `file.py: function`. Dashed arrows = the user answers a paused session.
-All five worker agents have a real version. `configs/agents.yaml` picks fake or real for each one (it still says `fake`
-for all of them; `tests/test_real_graph.py` switches them on). The fakes live in `agents/fakes.py`.
+The graph always runs the five real agents (`graph/registry.py`). There is no fake mode in the app: tests swap in
+offline stand-ins from `tests/fakes.py` with `build_graph(agents=...)`.
 
 ---
 
@@ -69,12 +69,11 @@ Loops:
 ```mermaid
 flowchart LR
     subgraph CFG["configs and config.py"]
-        CPY["config.py: load_yaml, ROOT"]
-        YA["agents.yaml"]
+        CPY["config.py: load_yaml, load_settings, model_settings"]
+        YSET["settings.yaml (models, paths, limits)"]
         YS["supervisor.yaml"]
         YP["profile.yaml"]
         YW["writer.yaml"]
-        YI["interview.yaml"]
         YC["critic.yaml"]
         YJ["job_intel.yaml"]
     end
@@ -101,7 +100,6 @@ flowchart LR
         IVA["interview"]
         CRA["critic"]
         JIA["job_intel"]
-        FAK["fakes.py"]
         FITN["graph/fit_check.py"]
         REG["graph/registry.py: get_agent"]
     end
@@ -137,15 +135,20 @@ flowchart LR
     CLC --> LLM
     JLC --> LLM
 
-    YA --> REG
     YS --> SUPA
     YS --> FITN
-    YP --> PLC
-    YW --> WLC
-    YI --> ILC
-    YC --> CLC
+    YSET --> PLC
+    YSET --> WLC
+    YSET --> ILC
+    YSET --> CLC
+    YSET --> JLC
+    YSET --> SUPA
+    YSET --> CRA
+    YP --> PROA
+    YW --> WRA
+    YC --> CRA
     YC --> MS
-    YJ --> JLC
+    YJ --> JIA
 
     PROA --> PLC
     WRA --> WLC
@@ -159,7 +162,6 @@ flowchart LR
     EV --> IVA
     EV --> CRA
     EV --> JIA
-    EV --> FAK
     EV --> FITN
     PR --> PROA
     PR --> IVA
@@ -186,7 +188,7 @@ flowchart LR
 
 Rules this diagram shows:
 - Only `core/llm.py` talks to Groq. Each agent reaches it through its own `llm_client.py`, which reads that
-  agent's `configs/<name>.yaml`.
+  agent's model from `configs/settings.yaml` (the control panel: models, run paths, session limits).
 - Every timeline line comes from `core/events.py: make_event`.
 - Profile, job intel, interview and critic prompts are read with `core/prompts.py`. The writer renders Jinja2 templates directly.
 
@@ -305,11 +307,11 @@ Outputs, failures and fallbacks:
 | 3 | `graph/session.py` | `start_session`, `answer_question`, `open_question`, `get_session_state` | The only API to the graph (thread_id = session_id) | W: `session_id`, `cv_text`, `job_text`, `round`=0 |
 | 4 | `graph/builder.py` | `build_graph`, `next_steps`, `PATH_MAP`, `SAVED_SCHEMAS` | Builds the hub-and-spoke graph and its checkpointer | R: `next_steps` |
 | 5 | `graph/state.py` | `GraphState` | The shared state: one owner per key | Defines every key |
-| 6 | `graph/registry.py` | `get_agent`, `WORKER_AGENTS` | Picks the fake or real `run` for each agent | Reads `configs/agents.yaml` |
-| 7 | `config.py` | `load_yaml`, `ROOT`, `CONFIGS_DIR` | Loads `configs/*.yaml` | Reads `configs/` |
+| 6 | `graph/registry.py` | `get_agent`, `WORKER_AGENTS` | Loads each real agent's `run` | Imports `agents/<name>/agent.py` |
+| 7 | `config.py` | `load_yaml`, `load_settings`, `model_settings`, `ROOT` | Loads `configs/*.yaml` and the `settings.yaml` control panel | Reads `configs/` |
 | 8 | `agents/supervisor/agent.py` | `run` | Supervisor node: `decide` then `route_to` | R: all |
 | 9 | `agents/supervisor/router.py` | `decide`, `go`, `ask`, `approval_question` | Rule table: the state gives the next step | R: all, `round`, `stopped`, flags |
-| 10 | `agents/supervisor/checks.py` | `run_input_checks`, `job_is_real`, `cv_is_clear`, `fit_is_high_enough` | Input problems → a message for the user | R: `cv_text`, `job_text`, `job`, `profile`, `fit_score`; `supervisor.yaml` |
+| 10 | `agents/supervisor/checks.py` | `run_input_checks`, `job_is_real`, `cv_is_clear`, `fit_is_high_enough` | Input problems → a message for the user | R: `cv_text`, `job_text`, `job`, `profile`, `fit_score`; `supervisor.yaml`, `settings.yaml` |
 | 11 | `agents/supervisor/phase.py` | `detect_phase`, `has` | Which step comes next, from the keys present | R: `profile`, `job`, `gap`, `draft`, `critique`, `interview` |
 | 12 | `schemas/routing.py` | `RoutingDecision`, `Question`, `NextStep`, `QuestionKind` | Allowed routes and question kinds | — |
 | 13 | `agents/supervisor/actions.py` | `route_to`, `ask_user`, `apply_answer`, `new_inputs`, `RESET_RESULTS` | Applies the decision; pauses for the user | W: `next_steps`, `instruction`, `question`, `round`, `critique`, `last_critique`, flags |
@@ -322,39 +324,38 @@ Outputs, failures and fallbacks:
 | 20 | `tools/cv_sections.py` | `detect_sections`, `match_heading`, `Section` | Splits the CV into typed sections | — |
 | 21 | `agents/profile/chunking.py` | `plan_chunks`, `Chunk` | Groups sections into chunks under `max_chars` | Reads `profile.yaml` |
 | 22 | `core/prompts.py` | `read_prompt` | Reads `agents/<name>/prompts/*.md` | Reads prompt files |
-| 23 | `agents/profile/llm_client.py` | `structured_call` | Profile → core LLM (fallback only on 429) | Reads `profile.yaml` |
+| 23 | `agents/profile/llm_client.py` | `structured_call` | Profile → core LLM (fallback only on 429) | Reads `settings.yaml` |
 | 24 | `core/llm.py` | `structured_call`, `build_chat_model`, `require_groq_key`, `LLMError` family | The only Groq caller, with model fallback | Reads `GROQ_API_KEY` |
 | 25 | `core/env.py` | `load_env` | Loads `.env` once, never overrides | Reads `.env` |
 | 26 | `agents/profile/llm_schemas.py` | `ProfileExtractionOut`, `ExperienceOut`, `EducationOut` | Strict LLM output for one chunk | — |
 | 27 | `agents/profile/grounding.py` | `apply_grounding`, `coverage`, `uncovered_lines`, `link_skill_evidence`, `compute_parse_confidence` | Drops anything not in the CV; scores confidence | Reads `profile.yaml` |
 | 28 | `agents/profile/builder.py` | `merge_extractions`, `build_candidate_profile` | Merges chunks, assigns ids (`exp1_b1`) | — |
 | 29 | `agents/profile/cleaning.py` | `normalize_date`, `clean_bullet`, `clean_skill_list` | Tidies dates, bullets, skills | — |
-| 30 | `agents/profile/settings.py` | `SETTINGS`, `MIN_PARSE_CONFIDENCE` | The profile agent's settings | Reads `profile.yaml`, `supervisor.yaml` |
+| 30 | `agents/profile/settings.py` | `SETTINGS`, `MIN_PARSE_CONFIDENCE` | The profile agent's settings | Reads `profile.yaml`, `settings.yaml` |
 | 31 | `schemas/profile.py` | `CandidateProfile`, `Experience`, `Bullet`, `Education`, `Skill` | The structured CV | — |
 | 32 | `agents/job_intel/agent.py` | `run`, `compact_job_text`, `build_prompts`, `to_requirements`, `is_grounded` | Job post → grounded `JobAnalysis` | R: `job_text`; W: `job`, `events` |
-| 33 | `agents/job_intel/llm_client.py` | `structured_call`, `MODEL` | Job Intel → core LLM (20b, then 120b) | Reads `job_intel.yaml` |
+| 33 | `agents/job_intel/llm_client.py` | `structured_call`, `MODEL` | Job Intel → core LLM (20b, then 120b) | Reads `settings.yaml` |
 | 34 | `agents/job_intel/llm_schemas.py` | `JobAnalysisOut`, `RequirementOut` | Strict LLM output for the job | — |
-| 35 | `agents/fakes.py` | `fake_job_intel`, `fake_critic`, `get_fake`, `load_fixture` | Fixture stand-ins for offline runs and scenario tests | Reads `tests/fixtures/*.json`; W: same keys as the real agents |
-| 36 | `schemas/job.py` | `JobAnalysis`, `SkillRequirement`, `GapReport` | Job requirements and gap report | — |
-| 37 | `graph/fit_check.py` | `run`, `compute_gap`, `compute_fit_score` | Temporary exact-name skill match, score 0-100 | R: `profile`, `job`; W: `gap`, `fit_score` |
-| 38 | `agents/writer/agent.py` | `run`, `ResumeWriterAgent`, `validate_writer_output`, `drop_ungrounded`, `WriterOutputError` | Tailored, fact-grounded draft + delta repair | R: `profile`, `job`, `gap`, `draft`, `last_critique`; W: `draft`, `events` |
-| 39 | `agents/writer/llm_client.py` | `structured_call` | Writer → core LLM (one model) | Reads `writer.yaml` |
-| 40 | `agents/writer/llm_schemas.py` | `WriterResumeOut`, `DeltaRepairOutput`, `RepairedBullet` | Strict LLM output for draft and repair | — |
-| 41 | `agents/writer/prompts/task.md` | Jinja `mode` = initial / repair, `correction` | The writer's task prompt | — |
-| 42 | `schemas/resume.py` | `TailoredResume`, `TailoredSection`, `TailoredBullet` | The tailored CV (every bullet cites ids) | — |
-| 43 | `agents/critic/agent.py` | `run`, `extract_profile_facts`, `collect_claims`, `build_prompts`, `format_issues` | Fact-checks every claim, scores the draft | R: `draft`, `profile`, `job`, `gap`, `fit_score`; W: `critique`, `events` |
-| 44 | `tools/match_score.py` | `calculate_match_score`, `has_standard_heading` | Deterministic Match Score, 5 weighted dimensions | Reads `critic.yaml` |
-| 45 | `agents/critic/llm_client.py` | `structured_call`, `MODEL` | Critic → core LLM (120b, then 20b) | Reads `critic.yaml` |
-| 46 | `agents/critic/llm_schemas.py` | `CriticReviewOut`, `ClaimCheckOut` | Strict LLM output: one verdict per claim | — |
-| 47 | `observability/tracing.py` | `critic_trace` | Optional Langfuse trace (off by default) | Reads `LANGFUSE_*` env |
-| 48 | `schemas/critique.py` | `Critique`, `ClaimCheck` | The critic's verdict | — |
-| 49 | `agents/interview/agent.py` | `run`, `plan_questions`, `_ask`, `evaluate`, `to_score` | Mock interview: one question per call | R: `job`, `profile`, `interview`; W: `interview`, `stopped`, `events` |
-| 50 | `agents/interview/llm_client.py` | `structured_call`, `ROLES` | Interview → core LLM (planner, scorer) | Reads `interview.yaml` |
-| 51 | `agents/interview/llm_schemas.py` | `QuestionPlanOut`, `PlannedQuestion`, `AnswerEvalOut` | Strict LLM output for plan and score | — |
-| 52 | `tools/interview/question_bank.py` | `search_question_bank` | Deterministic question plan (fallback) | — |
-| 53 | `tools/interview/scoring.py` | `score_answer`, `calculate_overall_score` | Builds `AnswerScore` | — |
-| 54 | `schemas/interview.py` | `InterviewTurn`, `AnswerScore` | One question, answer, score | — |
-| 55 | `tools/docx_export.py` | `generate_resume_docx`, `convert_docx_to_pdf` | Exports the approved CV (not in the graph yet) | Writes .docx / .pdf |
+| 35 | `schemas/job.py` | `JobAnalysis`, `SkillRequirement`, `GapReport` | Job requirements and gap report | — |
+| 36 | `graph/fit_check.py` | `run`, `compute_gap`, `compute_fit_score` | Skill match via `tools/skill_normalizer.py`, weighted fit score 0-100 | R: `profile`, `job`; W: `gap`, `fit_score` |
+| 37 | `agents/writer/agent.py` | `run`, `ResumeWriterAgent`, `validate_writer_output`, `drop_ungrounded`, `WriterOutputError` | Tailored, fact-grounded draft + delta repair | R: `profile`, `job`, `gap`, `draft`, `last_critique`; W: `draft`, `events` |
+| 38 | `agents/writer/llm_client.py` | `structured_call` | Writer → core LLM (one model) | Reads `settings.yaml` |
+| 39 | `agents/writer/llm_schemas.py` | `WriterResumeOut`, `DeltaRepairOutput`, `RepairedBullet` | Strict LLM output for draft and repair | — |
+| 40 | `agents/writer/prompts/task.md` | Jinja `mode` = initial / repair, `correction` | The writer's task prompt | — |
+| 41 | `schemas/resume.py` | `TailoredResume`, `TailoredSection`, `TailoredBullet` | The tailored CV (every bullet cites ids) | — |
+| 42 | `agents/critic/agent.py` | `run`, `extract_profile_facts`, `collect_claims`, `build_prompts`, `format_issues` | Fact-checks every claim, scores the draft | R: `draft`, `profile`, `job`, `gap`, `fit_score`; W: `critique`, `events` |
+| 43 | `tools/match_score.py` | `calculate_match_score`, `has_standard_heading` | Deterministic Match Score, 5 weighted dimensions | Reads `critic.yaml` |
+| 44 | `agents/critic/llm_client.py` | `structured_call`, `MODEL` | Critic → core LLM (120b, then 20b) | Reads `settings.yaml` |
+| 45 | `agents/critic/llm_schemas.py` | `CriticReviewOut`, `ClaimCheckOut` | Strict LLM output: one verdict per claim | — |
+| 46 | `observability/tracing.py` | `critic_trace` | Optional Langfuse trace (off by default) | Reads `LANGFUSE_*` env |
+| 47 | `schemas/critique.py` | `Critique`, `ClaimCheck` | The critic's verdict | — |
+| 48 | `agents/interview/agent.py` | `run`, `plan_questions`, `_ask`, `evaluate`, `to_score` | Mock interview: one question per call | R: `job`, `profile`, `interview`; W: `interview`, `stopped`, `events` |
+| 49 | `agents/interview/llm_client.py` | `structured_call`, `ROLES` | Interview → core LLM (planner, scorer) | Reads `settings.yaml` |
+| 50 | `agents/interview/llm_schemas.py` | `QuestionPlanOut`, `PlannedQuestion`, `AnswerEvalOut` | Strict LLM output for plan and score | — |
+| 51 | `tools/interview/question_bank.py` | `search_question_bank` | Deterministic question plan (fallback) | — |
+| 52 | `tools/interview/scoring.py` | `score_answer`, `calculate_overall_score` | Builds `AnswerScore` | — |
+| 53 | `schemas/interview.py` | `InterviewTurn`, `AnswerScore` | One question, answer, score | — |
+| 54 | `tools/docx_export.py` | `generate_resume_docx`, `convert_docx_to_pdf` | Exports the approved CV (not in the graph yet) | Writes .docx / .pdf |
 
 Where to go deeper: `.claude/context/architecture_and_graph.md` (state, routing),
 `.claude/context/agents_contracts.md` (each agent's inputs, outputs, failures),

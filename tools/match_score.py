@@ -2,6 +2,7 @@
 
 The default weights in configs/critic.yaml are provisional and must be approved
 by the project team before being described as production methodology.
+skill_coverage() is shared with graph/fit_check.py; partial credit comes from configs/skills.yaml.
 """
 
 from __future__ import annotations
@@ -10,9 +11,10 @@ import re
 
 from config import load_yaml
 
-from schemas.job import GapReport, JobAnalysis
+from schemas.job import GapReport, JobAnalysis, SkillRequirement
 from schemas.profile import CandidateProfile
 from schemas.resume import TailoredResume
+from tools.skill_normalizer import PARTIAL_CREDIT, normalize_text
 
 DIMENSIONS = ("must", "nice", "semantic", "seniority", "format")
 STANDARD_HEADINGS = frozenset({"experience", "projects", "education", "skills", "certifications"})
@@ -53,33 +55,39 @@ def _require_weights(weights: dict) -> dict[str, float]:
     return result
 
 
-def _skill_coverage(gap: GapReport, job: JobAnalysis, importance: str) -> float:
-    requirements = (
-        [
-            requirement
-            for requirement in job.requirements
-            if requirement.importance == "must"
-        ]
-        if importance == "must"
-        else [
-            requirement
-            for requirement in job.requirements
-            if requirement.importance != "must"
-        ]
-    )
-    if not requirements:
-        return 100.0
+def skill_groups(job: JobAnalysis) -> dict[str, list[SkillRequirement]]:
+    """{"must": must-haves, "nice": nice-to-haves + implied}: the two groups both scores weigh."""
+    return {
+        "must": [r for r in job.requirements if r.importance == "must"],
+        "nice": [r for r in job.requirements if r.importance != "must"],
+    }
 
-    matched = {_normalized(name) for name in gap.matched}
-    partial = {_normalized(name) for name in gap.partial}
-    matches = 0.0
+
+def skill_coverage(
+    requirements: list[SkillRequirement], gap: GapReport, partial_credit: float = PARTIAL_CREDIT,
+) -> float | None:
+    """Share of the requirements the gap report covers (0 to 1): matched = 1, partial = partial_credit.
+
+    None when there are no requirements: the caller decides what an empty group is worth.
+    Names are compared after normalize_text, so "Scikit-Learn" in the gap still finds "scikit-learn".
+    """
+    if not requirements:
+        return None
+    matched = {normalize_text(name) for name in gap.matched}
+    partial = {normalize_text(name) for name in gap.partial}
+    hits = 0.0
     for requirement in requirements:
-        name = _normalized(requirement.label or requirement.raw)
+        name = normalize_text(requirement.label or requirement.raw)
         if name in matched:
-            matches += 1.0
+            hits += 1.0
         elif name in partial:
-            matches += 0.5
-    return 100.0 * matches / len(requirements)
+            hits += partial_credit
+    return hits / len(requirements)
+
+
+def _skill_coverage(gap: GapReport, job: JobAnalysis, importance: str) -> float:
+    coverage = skill_coverage(skill_groups(job)[importance], gap)
+    return 100.0 if coverage is None else 100.0 * coverage
 
 
 def _semantic_score(draft: TailoredResume, job: JobAnalysis) -> float:

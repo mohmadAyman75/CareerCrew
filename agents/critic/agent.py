@@ -7,7 +7,7 @@ agent.py: the Critic Agent (Member 5). Graph node: run(state) -> {"critique", "e
     3. One LLM review                 supported / partial / unsupported for every claim, plus notes
     4. Merge                          a code failure is never turned back into "supported"
 
-passed = no unsupported claim AND match_score >= pass_threshold.
+passed = no unsupported claim AND match_score >= critic_pass_threshold (configs/settings.yaml).
 
 If every model fails (LLMUnavailableError), the review is code-only: claims that pass the
 code checks are marked "partial" (not verified) and the event has status "failed".
@@ -23,12 +23,12 @@ from typing import Any
 
 from agents.critic.llm_client import MODEL, LLMUnavailableError, structured_call
 from agents.critic.llm_schemas import ClaimCheckOut, CriticReviewOut
-from config import load_yaml
+from config import load_settings, load_yaml
 from core.events import make_event
 from core.prompts import read_prompt
 from graph.validate import require
 from observability.tracing import critic_trace
-from schemas.critique import ClaimCheck, Critique
+from schemas.critique import NOT_VERIFIED_PREFIX, ClaimCheck, Critique
 from schemas.job import GapReport, JobAnalysis
 from schemas.profile import CandidateProfile
 from schemas.resume import TailoredResume
@@ -40,9 +40,9 @@ logger = logging.getLogger("careercrew.agents.critic")
 
 _SCORE_CONFIG = load_yaml("critic.yaml")["match_score"]
 WEIGHTS: dict = _SCORE_CONFIG["weights"]
-PASS_THRESHOLD = float(_SCORE_CONFIG["pass_threshold"])
+PASS_THRESHOLD = float(load_settings("session")["critic_pass_threshold"])
 
-NOT_VERIFIED = "Not verified: the Critic LLM was unavailable; only the source ids and numbers were checked."
+NOT_VERIFIED = f"{NOT_VERIFIED_PREFIX} the Critic LLM was unavailable; only the source ids and numbers were checked."
 
 
 # ---------------- Profile evidence ----------------
@@ -190,12 +190,11 @@ def build_prompts(job: JobAnalysis, claims: list[dict[str, Any]]) -> tuple[str, 
     return system, task
 
 
-def _match_llm_checks(review: CriticReviewOut | None) -> tuple[dict[str, ClaimCheckOut], dict[str, ClaimCheckOut]]:
+def _match_llm_checks(review: CriticReviewOut | None) -> dict[str, ClaimCheckOut]:
+    """bullet_id -> the LLM's check. The LLM does not repeat the claim text (saves output tokens)."""
     if review is None:
-        return {}, {}
-    by_id = {check.bullet_id: check for check in review.claim_checks}
-    by_text = {check.bullet_text: check for check in review.claim_checks}
-    return by_id, by_text
+        return {}
+    return {check.bullet_id: check for check in review.claim_checks}
 
 
 # ---------------- Node ----------------
@@ -209,7 +208,7 @@ def run(state: dict) -> dict[str, Any]:
     fit_score = require(state, "fit_score", (int, float))
 
     if not 0 <= PASS_THRESHOLD <= 100:
-        raise ValueError("Critic pass_threshold must be between 0 and 100")
+        raise ValueError("critic_pass_threshold must be between 0 and 100")
 
     match_score, breakdown = calculate_match_score(
         profile=profile, job=job, gap=gap, draft=draft, fit_score=fit_score, weights=WEIGHTS,
@@ -226,7 +225,7 @@ def run(state: dict) -> dict[str, Any]:
         logger.warning("critic: LLM unavailable, code-only review: %s", error)
         review = None
 
-    by_id, by_text = _match_llm_checks(review)
+    by_id = _match_llm_checks(review)
     # The profile's own summary/headline may back numbers in the tailored summary ("3 years")
     profile_intro = " ".join(part for part in (profile.headline, profile.summary) if part)
 
@@ -236,7 +235,7 @@ def run(state: dict) -> dict[str, Any]:
         text = claim["bullet_text"]
         extra = profile_intro if claim["bullet_id"] == "summary" else ""
         code_issue = _deterministic_claim_issue(claim, facts, extra)
-        llm_check = by_id.get(claim["bullet_id"]) or by_text.get(text)
+        llm_check = by_id.get(claim["bullet_id"])
 
         if code_issue:
             verdict, reason = "unsupported", code_issue

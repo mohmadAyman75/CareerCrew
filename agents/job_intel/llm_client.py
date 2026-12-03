@@ -2,7 +2,7 @@
 llm_client.py: the Job Intelligence agent's LLM access, a thin adapter over core/llm.py.
 
 One public function: structured_call(schema, system, user).
-Settings: configs/job_intel.yaml -> model. Tests replace agents.job_intel.agent.structured_call,
+Settings: configs/settings.yaml -> models.job_intel. Tests replace agents.job_intel.agent.structured_call,
 so no test ever calls Groq.
 
 Every model failing raises LLMUnavailableError (no key: LLMConfigurationError). The agent does
@@ -13,7 +13,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from config import load_yaml
+from config import model_ids, model_settings
 from core import llm
 from core.llm import LLMUnavailableError
 
@@ -21,7 +21,7 @@ __all__ = ["LLMUnavailableError", "MODEL", "structured_call"]
 
 T = TypeVar("T", bound=BaseModel)
 
-MODEL = load_yaml("job_intel.yaml")["model"]
+MODEL = model_settings("job_intel")
 
 
 def structured_call(schema: type[T], system: str, user: str) -> T:
@@ -30,9 +30,10 @@ def structured_call(schema: type[T], system: str, user: str) -> T:
         schema,
         system,
         user,
-        models=[MODEL["primary"], MODEL["fallback"]],
+        models=model_ids(MODEL),
         temperature=float(MODEL["temperature"]),
         reasoning_effort=MODEL.get("reasoning_effort"),
+        max_tokens=MODEL["max_completion_tokens"],
         fallback_on="any",
         wrap_errors=True,
         coerce=True,

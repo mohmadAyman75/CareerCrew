@@ -1,5 +1,5 @@
-# Critic Agent configuration. Read by agents/critic/llm_client.py (model) and agents/critic/agent.py
-# + tools/match_score.py (match_score).
+# Critic Agent configuration. Read by agents/critic/agent.py + tools/match_score.py.
+# Model and pass threshold: configs/settings.yaml (models.critic, session.critic_pass_threshold).
 # These weights are PROVISIONAL defaults, not confirmed team-approved weights.
 # Change only after the team approves the Match Score methodology.
 match_score:
@@ -9,10 +9,3 @@ match_score:
     semantic: 0.25
     seniority: 0.15
     format: 0.10
-  pass_threshold: 75
-
-model:
-  primary: openai/gpt-oss-120b
-  fallback: openai/gpt-oss-20b
-  temperature: 0
-  reasoning_effort: low

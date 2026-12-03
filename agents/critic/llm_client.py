@@ -2,7 +2,7 @@
 llm_client.py: the Critic's LLM access, a thin adapter over the shared core/llm.py.
 
 One public function: structured_call(schema, system, user).
-Settings: configs/critic.yaml -> model (primary, fallback, temperature, reasoning_effort).
+Settings: configs/settings.yaml -> models.critic (primary, fallback, temperature, reasoning_effort).
 Tests replace agents.critic.agent.structured_call, so no test ever calls Groq.
 
 Any failure (no key, 429, timeout, bad output on every model) raises LLMUnavailableError;
@@ -13,7 +13,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from config import load_yaml
+from config import model_ids, model_settings
 from core import llm
 from core.llm import LLMUnavailableError
 
@@ -21,7 +21,7 @@ __all__ = ["LLMUnavailableError", "MODEL", "structured_call"]
 
 T = TypeVar("T", bound=BaseModel)
 
-MODEL = load_yaml("critic.yaml")["model"]
+MODEL = model_settings("critic")
 
 
 def structured_call(schema: type[T], system: str, user: str) -> T:
@@ -30,9 +30,10 @@ def structured_call(schema: type[T], system: str, user: str) -> T:
         schema,
         system,
         user,
-        models=[MODEL["primary"], MODEL["fallback"]],
+        models=model_ids(MODEL),
         temperature=float(MODEL["temperature"]),
         reasoning_effort=MODEL.get("reasoning_effort"),
+        max_tokens=MODEL["max_completion_tokens"],
         fallback_on="any",
         wrap_errors=True,
         coerce=True,

@@ -17,7 +17,7 @@ import re
 import time
 from typing import Callable
 
-from config import ROOT, load_yaml
+from config import ROOT, load_yaml, model_settings
 from core.llm import build_chat_model, require_groq_key
 
 DATASET = ROOT / "data" / "eval" / "adversarial" / "cases.json"
@@ -121,7 +121,7 @@ def baseline_reviewer(case: dict) -> str:
         f"Claim: {case['draft_text']}\n"
         "Return exactly one of: supported, partial, unsupported"
     )
-    model = build_chat_model(load_yaml("critic.yaml")["model"]["primary"], temperature=0)
+    model = build_chat_model(model_settings("critic")["primary"], temperature=0)
     response = model.invoke(prompt)
     value = str(getattr(response, "content", response)).strip().lower()
     if "unsupported" in value:

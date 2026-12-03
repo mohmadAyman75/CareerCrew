@@ -1,5 +1,5 @@
 """
-Full sessions with the fake agents: one test per scenario.
+Full sessions with the test stand-ins (tests/fakes.py): one test per scenario.
 These prove the agents are linked correctly, from START to END.
 """
 
@@ -7,11 +7,12 @@ import pytest
 
 from graph.builder import build_graph
 from graph.session import answer_question, get_session_state, start_session
+from tests.fakes import fake_agents
 from tests.helpers import CV_TEXT, JOB_TEXT
 
 
 def start(scenario: str) -> tuple:
-    graph = build_graph(scenario=scenario)
+    graph = build_graph(agents=fake_agents(scenario))
     question = start_session(graph, scenario, CV_TEXT, JOB_TEXT)
     return graph, question
 

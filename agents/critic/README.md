@@ -28,8 +28,7 @@ Returns only:
 critique, events
 ```
 
-The real implementation is loaded by `graph/registry.py` when
-`configs/agents.yaml` contains `critic: real`.
+`graph/registry.py` loads this `run` into the graph (the app always uses the real agents).
 
 ## Match Score methodology
 
@@ -62,7 +61,7 @@ Weights must be numeric, non-negative, and sum to 1.0.
    `bullet_text`; its verdicts are matched by `bullet_id` first, then by exact text.
 3. **Merge.** A code failure stays `unsupported`. A claim the LLM skipped is `unsupported`.
 
-`passed` = zero unsupported claims AND Match Score ≥ `pass_threshold` (75).
+`passed` = zero unsupported claims AND Match Score ≥ `critic_pass_threshold` (75, `configs/settings.yaml`).
 
 ## Failure behavior
 
@@ -104,5 +103,4 @@ Not verified against a live Langfuse project yet.
 
 ## Status
 
-`configs/agents.yaml` keeps `critic: fake` like the other agents until the team switches the
-graph to real agents. The Match Score weights in `configs/critic.yaml` are provisional.
+The graph runs the real Critic. The Match Score weights in `configs/critic.yaml` are provisional.

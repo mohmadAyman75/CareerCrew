@@ -13,6 +13,7 @@ from agents.writer.llm_schemas import DeltaRepairOutput, WriterResumeOut
 from config import load_yaml
 from core.events import make_event as event
 from graph.state import GraphState
+from schemas.critique import NOT_VERIFIED_PREFIX
 from schemas.resume import TailoredBullet, TailoredResume, TailoredSection
 
 AGENT_NAME = "writer"
@@ -42,6 +43,57 @@ def _to_dict(obj: Any) -> dict[str, Any]:
     if isinstance(obj, dict):
         return obj
     return {}
+
+
+def _dates(item: dict[str, Any]) -> str | None:
+    start, end = item.get("start"), item.get("end")
+    if not start and not end:
+        return None
+    return f"{start or '?'} - {end or 'present'}"
+
+
+def _without_empty(data: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in data.items() if value not in (None, "", [], {})}
+
+
+def compact_profile(profile: Any) -> dict[str, Any]:
+    """Only what the writer needs, with the ids it must cite. Drops esco_id, evidence_ids,
+    parse_confidence and empty fields (the full dump cost ~2x the tokens)."""
+    data = _to_dict(profile)
+
+    def entry(item: dict[str, Any]) -> dict[str, Any]:
+        return _without_empty({
+            "id": item.get("id"),
+            "title": item.get("title"),
+            "organization": item.get("organization"),
+            "dates": _dates(item),
+            "bullets": [{"id": b["id"], "text": b["text"]} for b in item.get("bullets") or []],
+        })
+
+    return _without_empty({
+        "headline": data.get("headline"),
+        "summary": data.get("summary"),
+        "experiences": [entry(e) for e in data.get("experiences") or []],
+        "projects": [entry(p) for p in data.get("projects") or []],
+        "education": [
+            _without_empty({"id": e.get("id"), "degree": e.get("degree"),
+                            "institution": e.get("institution"), "dates": _dates(e)})
+            for e in data.get("education") or []
+        ],
+        "skills": [s.get("label") or s.get("raw") for s in data.get("skills") or []],
+        "certifications": data.get("certifications") or [],
+    })
+
+
+def compact_job(job: Any) -> dict[str, Any]:
+    """Title and skill names split by importance (what task.md shows), nothing else."""
+    data = _to_dict(job)
+    requirements = data.get("requirements") or []
+
+    def names(importance: str) -> list[str]:
+        return [r.get("label") or r.get("raw") for r in requirements if r.get("importance") == importance]
+
+    return {"title": data.get("title"), "required_skills": names("must"), "preferred_skills": names("nice")}
 
 
 def extract_profile_facts(profile: Any) -> dict[str, str]:
@@ -237,19 +289,15 @@ class ResumeWriterAgent:
         """
         system_content = self.system_template.render()
 
-        profile_dict = _to_dict(profile)
-        job_dict = _to_dict(job)
         gap_dict = _to_dict(gap)
 
-        # Enforce compact JSON to stay strictly within the 6,000 token budget
-        compact_profile = json.dumps(
-            profile_dict, separators=(",", ":"), ensure_ascii=False
-        )
+        # Compact JSON of only the needed fields: stays within the 6,000-token budget
+        profile_json = json.dumps(compact_profile(profile), separators=(",", ":"), ensure_ascii=False)
         task_content = self.task_template.render(
             mode="initial",
-            job=job_dict,
-            gap=gap_dict,
-            profile_json=compact_profile,
+            job=compact_job(job),
+            gap={"matched": gap_dict.get("matched", []), "missing": gap_dict.get("missing", [])},
+            profile_json=profile_json,
             correction=correction,
         )
 
@@ -322,6 +370,10 @@ class ResumeWriterAgent:
                 status = str(chk.status or "").lower()
             elif isinstance(chk, dict):
                 status = str(chk.get("verdict") or chk.get("status") or "").lower()
+
+            reason_text = chk.get("reason") if isinstance(chk, dict) else getattr(chk, "reason", None)
+            if str(reason_text or "").startswith(NOT_VERIFIED_PREFIX):
+                continue        # the Critic LLM never read it: nothing to repair
 
             if status in ("unsupported", "partial"):
                 b_id = None

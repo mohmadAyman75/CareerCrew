@@ -1,4 +1,4 @@
-Review every claim below. Return exactly one claim check for every claim, with its bullet_id and bullet_text copied exactly.
+Review every claim below. Return exactly one claim check for every claim, with its bullet_id copied exactly (do not repeat the claim text).
 
 ## TARGET JOB
 ```json

@@ -67,7 +67,7 @@ def test_skill_evidence_points_at_real_bullets_of_the_team_sample(fake_llm):
 
 
 def test_the_registry_can_load_the_real_agent():
-    """graph/registry.py does exactly this when configs/agents.yaml says profile: real."""
+    """graph/registry.py loads the real agent exactly like this."""
     import importlib
 
     module = importlib.import_module("agents.profile.agent")

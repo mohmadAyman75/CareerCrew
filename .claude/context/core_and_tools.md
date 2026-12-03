@@ -3,22 +3,23 @@
 ## core/llm.py (the only Groq caller)
 ```python
 structured_call(schema, system, user, *, models: list[str], temperature: float, reasoning_effort: str | None = None,
-                fallback_on: "any" | "rate_limit" = "any", wrap_errors: bool = True, coerce: bool = True,
-                user_role: "user" | "human" = "user", agent: str = "") -> schema
-build_chat_model(model_id, temperature, reasoning_effort=None)   # init_chat_model("groq:<id>"), lazy import
+                max_tokens: int | None = None, fallback_on: "any" | "transient" = "any", wrap_errors: bool = True,
+                coerce: bool = True, user_role: "user" | "human" = "user", agent: str = "") -> schema
+build_chat_model(model_id, temperature, reasoning_effort=None, max_tokens=None)   # init_chat_model("groq:<id>"), lazy
 require_groq_key()        # load_env(), raise LLMConfigurationError if GROQ_API_KEY is empty
-supports_reasoning_effort(model_id) / is_rate_limited(error)
+supports_reasoning_effort(model_id) / is_rate_limited(error) / is_bad_output(error) / is_transient(error)
 ```
-- Tries `models` in order. `fallback_on="rate_limit"`: next model only after a 429, other errors raised at once
+- Tries `models` in order. `fallback_on="transient"`: next model only after a 429 or a 400 `json_validate_failed` (bad/cut-off
+  JSON), other errors raised at once. `max_tokens` caps output INCLUDING reasoning; logs prompt/output/reasoning tokens (INFO)
 - `wrap_errors=True`: all failed → `LLMUnavailableError("model: Type: msg; ...")`. False: re-raise the last error unchanged
-- `coerce=True`: a dict answer → `schema.model_validate` (inside the try, so a bad answer counts as a model failure)
-- `reasoning_effort` is sent only to `openai/gpt-oss*` models. Errors: `LLMError` > `LLMUnavailableError` > `LLMConfigurationError`
+- `coerce=True`: dict answer → `schema.model_validate` (a bad answer = model failure). `reasoning_effort` only to `gpt-oss*`. Errors: `LLMError` > `LLMUnavailableError` > `LLMConfigurationError`
 
 ## core/ other + config.py
 - `core.env.load_env()`: loads `ROOT/.env` once, never overrides existing vars (Docker env wins)
-- `core.events.make_event(agent, message, **extra) -> dict`
-- `core.prompts.read_prompt(prompts_dir: Path, name: str) -> str` (UTF-8, FileNotFoundError names the path)
+- `core.events.make_event(agent, message, **extra) -> dict` · `core.prompts.read_prompt(prompts_dir, name) -> str` (UTF-8)
 - `config.ROOT`, `config.CONFIGS_DIR`, `config.load_yaml("x.yaml") -> dict` (raises if missing or not a mapping)
+- Control panel `configs/settings.yaml`: `load_settings("run"|"session"|"models")`, `model_settings(agent) -> {primary, fallback,
+  reasoning_effort, temperature}` (interview: `{planner, scorer}`), `model_ids(cfg) -> [primary, fallback?]`. A value lives in one file only
 
 ## schemas/ (all `StrictBase`: `extra="forbid"`)
 - `profile.py`: `CandidateProfile(headline|None, summary|None, experiences, projects: list[Experience], education: list[Education],
@@ -50,10 +51,10 @@ supports_reasoning_effort(model_id) / is_rate_limited(error)
 - `interview/scoring`: `score_answer(relevance, depth, structure, evidence, feedback, better_answer_outline) -> AnswerScore`,
   `calculate_overall_score(score) -> float`
 - `match_score.calculate_match_score(profile, job, gap, draft, fit_score=None, weights=None) -> (score 0..100, breakdown)`:
-  dims `must|nice|semantic|seniority|format`, weights from `critic.yaml` (must sum to 1). `has_standard_heading(draft)`
-- `observability/tracing.critic_trace(session_id, model)`: context manager, Langfuse only if `LANGFUSE_TRACING_ENABLED=true`; no CV text sent
-- Profile-private but reusable: `agents/profile/textprep.clean_text`, `cleaning.normalize_date`, `metrics.evaluate_dir` (field F1)
-
-## Not written yet: create in tools/, never inside an agent
-- `tools/skill_normalizer.py:normalize_skills(raws) -> list[{esco_id, label}]` (Profile imports it optionally; same length as input)
-- `graph/fit_check.compute_fit_score` is still a TEMPORARY exact-name match (the Critic's Match Score does not replace it)
+  dims `must|nice|semantic|seniority|format`, weights `critic.yaml` (sum 1). `has_standard_heading(draft)`. Shared with fit_check:
+  `skill_groups(job) -> {must, nice(+implied)}`, `skill_coverage(reqs, gap, partial_credit) -> 0..1 | None`
+- `skill_normalizer` (no LLM; vocabulary `configs/skills.yaml`: aliases, families, exact_only, filler, partial_credit):
+  `normalize_text`, `canonical`, `skill_terms`, `expand`, `candidate_terms(skills) -> {term: cv skill}`, `requirement_options`,
+  `match_requirements(skills, reqs) -> [SkillMatch(requirement, importance, status, matched_by, via)]`. No ESCO `normalize_skills` hook yet
+- `observability/tracing.critic_trace(session_id, model)`: Langfuse only if `LANGFUSE_TRACING_ENABLED=true`; no CV text sent.
+  Profile-private but reusable: `agents/profile/textprep.clean_text`, `cleaning.normalize_date`, `metrics.evaluate_dir` (field F1)

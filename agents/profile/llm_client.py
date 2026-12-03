@@ -6,14 +6,14 @@ fallback model only when the primary one is rate limited (429); any other error 
 unchanged so the agent can record it per chunk. Unit tests replace this function with a fake
 that returns fixture objects, so no test needs a key or the network.
 
-Model settings: configs/profile.yaml -> model.
+Model settings: configs/settings.yaml -> models.profile.
 """
 
 from typing import TypeVar
 
 from pydantic import BaseModel
 
-from agents.profile.settings import SETTINGS
+from config import model_ids, model_settings
 from core import llm
 from core.llm import LLMConfigurationError
 
@@ -24,15 +24,16 @@ T = TypeVar("T", bound=BaseModel)
 
 def structured_call(schema: type[T], system: str, user: str) -> T:
     """One strict structured call. Returns an instance of `schema`."""
-    cfg = SETTINGS["model"]
+    cfg = model_settings("profile")
     return llm.structured_call(
         schema,
         system,
         user,
-        models=[cfg["primary"], cfg["fallback"]],
+        models=model_ids(cfg),
         temperature=cfg["temperature"],
         reasoning_effort=cfg.get("reasoning_effort"),
-        fallback_on="rate_limit",
+        max_tokens=cfg["max_completion_tokens"],
+        fallback_on="transient",
         wrap_errors=False,
         coerce=False,
         user_role="human",

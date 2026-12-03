@@ -18,12 +18,11 @@ job_keywords:
   - position
   - team
 
-# Routing decisions (spec, section 3.2)
-min_parse_confidence: 0.6  # below this, ask the user to confirm the CV
-min_fit_score: 40          # below this, ask the user if they want to tailor anyway
-max_rounds: 3              # writer -> critic rounds
+# Routing limits (min_parse_confidence, min_fit_score, max_rounds): configs/settings.yaml -> session
 
-# Temporary fit score, used by graph/fit_check.py until tools/match_score.py (Member 5) is ready
+# Fit score (graph/fit_check.py): weighted coverage of must and nice (+ implied) requirements.
+# A group with no requirements is left out and the other one counts alone (no free points).
+# Partial-match credit and the skill vocabulary: configs/skills.yaml
 fit_score_weights:
   must: 0.75
   nice: 0.25

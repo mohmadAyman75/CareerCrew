@@ -11,6 +11,10 @@ from pydantic import Field
 
 from schemas.base import StrictBase
 
+# A ClaimCheck.reason starting with this means the Critic LLM was unavailable: the claim passed
+# the code checks but nobody read it. The Writer does not "repair" such claims.
+NOT_VERIFIED_PREFIX = "Not verified:"
+
 
 class ClaimCheck(StrictBase):
     bullet_text: str

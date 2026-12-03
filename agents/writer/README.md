@@ -30,8 +30,9 @@ LLM errors (network, 429, missing key) are not retried here; they propagate.
 
 ## Model
 
-Settings in `configs/writer.yaml` (model `openai/gpt-oss-120b`, temperature 0.4,
-reasoning effort medium), one model and no fallback. Every call goes `llm_client.py` → `core/llm.py:structured_call`.
+Model in `configs/settings.yaml` → `models.writer` (`openai/gpt-oss-120b`, temperature 0.4, reasoning
+effort low, fallback `openai/gpt-oss-20b` after a 429 or a cut-off JSON answer). The first draft gets a compact
+profile and job (ids + facts only), which cut the prompt from ~4,300 to ~2,800 tokens. Every call goes `llm_client.py` → `core/llm.py:structured_call`.
 Tests patch `agents.writer.agent.structured_call`.
 
 ## Files

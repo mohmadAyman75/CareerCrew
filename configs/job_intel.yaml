@@ -1,11 +1,5 @@
-# Job Intelligence settings (owner: Member 3). Read by agents/job_intel/llm_client.py (model)
-# and agents/job_intel/agent.py (everything else).
-
-model:
-  primary: openai/gpt-oss-20b       # spec section 4: gpt-oss-20b, low reasoning effort
-  fallback: openai/gpt-oss-120b     # used after any error of the primary (429, timeout, bad output)
-  reasoning_effort: low
-  temperature: 0                    # extraction (spec section 6.5)
+# Job Intelligence settings (owner: Member 3). Read by agents/job_intel/agent.py.
+# Model: configs/settings.yaml -> models.job_intel (spec section 4: gpt-oss-20b, low effort)
 
 text:
   max_chars: 9000                   # ~2,300 tokens: the call stays far below the 6,000-token limit

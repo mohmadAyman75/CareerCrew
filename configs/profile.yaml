@@ -1,10 +1,5 @@
-# Profile agent settings (owner: Member 2). Every number the Profile agent uses lives here.
-
-model:
-  primary: openai/gpt-oss-20b       # fast, free, supports strict structured output (spec section 6)
-  fallback: openai/gpt-oss-120b     # used when the primary hits its rate limit (429)
-  reasoning_effort: low
-  temperature: 0
+# Profile agent settings (owner: Member 2). Every tuning number the Profile agent uses lives here.
+# Model: configs/settings.yaml -> models.profile. Parse-confidence limit: settings.yaml -> session.
 
 chunking:
   max_chars: 5000                   # keeps every LLM call far below the 6,000-token limit
@@ -24,7 +19,7 @@ grounding:
   skill: 1.0                        # every word of a skill must be in the CV
 
 # parse_confidence = weighted sum. The Supervisor asks the user below min_parse_confidence
-# (configs/supervisor.yaml).
+# (configs/settings.yaml -> session).
 confidence:
   weight_coverage: 0.40
   weight_sections: 0.30             # experience-or-projects, education, skills present

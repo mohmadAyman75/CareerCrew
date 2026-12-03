@@ -2,9 +2,9 @@
 
 from agents.interview import agent as interview
 from agents.interview.llm_schemas import AnswerEvalOut, PlannedQuestion, QuestionPlanOut
-from config import load_yaml
 from graph.builder import build_graph
 from graph.session import answer_question, get_session_state, start_session
+from tests.fakes import fake_agents
 from tests.helpers import CV_TEXT, JOB_TEXT
 
 
@@ -21,8 +21,7 @@ def fake_llm(role, schema, system, user):
 
 
 def real_interview_graph():
-    modes = {**load_yaml("agents.yaml"), "interview": "real"}
-    return build_graph(scenario="happy", modes=modes)
+    return build_graph(agents=fake_agents("happy", ["profile", "job_intel", "writer", "critic"]))
 
 
 def test_full_interview_runs_to_the_end(monkeypatch):

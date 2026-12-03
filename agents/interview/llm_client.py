@@ -4,7 +4,7 @@ llm_client.py: the Interview Coach's LLM access, a thin adapter over the shared 
 One public function: structured_call(role, schema, system, user).
 Tests replace it with a stub, so no test ever calls Groq.
 
-Roles (spec section 6), settings in configs/interview.yaml -> models:
+Roles (spec section 6), settings in configs/settings.yaml -> models.interview:
     planner  -> openai/gpt-oss-20b   (fallback openai/gpt-oss-120b), temperature 0.6
     scorer   -> openai/gpt-oss-120b  (fallback qwen/qwen3.8-27b),   temperature 0
 
@@ -16,7 +16,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from config import load_yaml
+from config import model_ids, model_settings
 from core import llm
 from core.llm import LLMUnavailableError
 
@@ -26,11 +26,12 @@ T = TypeVar("T", bound=BaseModel)
 
 ROLES = {
     role: {
-        "models": [cfg["primary"], cfg["fallback"]],
+        "models": model_ids(cfg),
         "temperature": float(cfg["temperature"]),
-        "reasoning_effort": cfg["reasoning_effort"],
+        "reasoning_effort": cfg.get("reasoning_effort"),
+        "max_tokens": cfg["max_completion_tokens"],
     }
-    for role, cfg in load_yaml("interview.yaml")["models"].items()
+    for role, cfg in model_settings("interview").items()
 }
 
 
@@ -47,6 +48,7 @@ def structured_call(role: str, schema: type[T], system: str, user: str) -> T:
         models=config["models"],
         temperature=config["temperature"],
         reasoning_effort=config["reasoning_effort"],
+        max_tokens=config["max_tokens"],
         fallback_on="any",
         wrap_errors=True,
         coerce=True,

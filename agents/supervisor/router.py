@@ -6,7 +6,7 @@ Each rule matches one row of the decision table in the Supervisor Guide.
 """
 
 from agents.supervisor.checks import (
-    SETTINGS,
+    SESSION,
     cv_is_clear,
     fit_is_high_enough,
     job_is_real,
@@ -26,7 +26,7 @@ from agents.supervisor.phase import (
 from graph.validate import require_dict
 from schemas.routing import Question, RoutingDecision
 
-MAX_ROUNDS = SETTINGS["max_rounds"]
+MAX_ROUNDS = SESSION["max_rounds"]
 
 
 # ---------------- Small helpers to build a decision ----------------

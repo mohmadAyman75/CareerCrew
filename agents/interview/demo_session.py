@@ -1,5 +1,5 @@
 """
-demo_session.py: run the real graph with the real Interview Coach (owner: Member 6).
+demo_session.py: run the real graph (all real agents, needs GROQ_API_KEY) (owner: Member 6).
 
     python -m agents.interview.demo_session                 # auto answers
     python -m agents.interview.demo_session --interactive   # you type the answers
@@ -8,6 +8,7 @@ demo_session.py: run the real graph with the real Interview Coach (owner: Member
 import argparse
 
 from agents.interview import agent as interview
+from config import load_settings
 from graph.builder import build_graph
 from graph.session import answer_question, get_session_state, start_session
 from tools.document_parser import load_cv, load_job
@@ -25,8 +26,9 @@ AUTO_TEXT = "I built a small project with this, cleaned the data, tested it, and
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--interactive", action="store_true")
-    parser.add_argument("--cv", default="data/samples/synthetic_cv_01.pdf")
-    parser.add_argument("--job", default="data/samples/job_01.txt")
+    defaults = load_settings("run")
+    parser.add_argument("--cv", default=defaults["cv_path"])
+    parser.add_argument("--job", default=defaults["job_path"])
     args = parser.parse_args()
 
     calls = {"n": 0}
@@ -38,10 +40,7 @@ def main() -> None:
 
     interview.structured_call = counted
 
-    from config import load_yaml
-
-    modes = {**load_yaml("agents.yaml"), "interview": "real"}
-    graph = build_graph(scenario="happy", modes=modes)
+    graph = build_graph()
 
     sid = "demo-interview"
     question = start_session(graph, sid, load_cv(args.cv), load_job(args.job))

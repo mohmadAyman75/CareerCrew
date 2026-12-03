@@ -41,7 +41,7 @@ agent.run(state)
 | approved | interview |
 | interview finished | end |
 
-The numbers (0.6, 40, 3) are in `configs/supervisor.yaml`.
+The numbers (0.6, 40, 3) are in `configs/settings.yaml` → `session`.
 
 ## Answers the user can send
 
@@ -58,7 +58,7 @@ The numbers (0.6, 40, 3) are in `configs/supervisor.yaml`.
 ```bash
 python -m pytest tests/test_router.py tests/test_phase.py tests/test_checks.py tests/test_actions.py
 python -m agents.supervisor.checks              # input checks on the sample files
-python -m scripts.run_session --scenario happy  # a full session with fake agents
+python -m scripts.run_session                  # a full session with the real agents (needs GROQ_API_KEY)
 ```
 
 ## Still to do

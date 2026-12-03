@@ -1,0 +1,117 @@
+# Skill matching vocabulary. Read by tools/skill_normalizer.py (fit_check + Critic Match Score).
+# Every entry is normalized on load (lower case, "-" -> space), so write names the readable way.
+# To teach the matcher a new skill: add it here. No code change is needed.
+
+# canonical name: [other spellings that mean exactly the same skill]
+aliases:
+  python: [python3, python 3]
+  sql: [structured query language]
+  postgresql: [postgres, postgre sql, psql]
+  sql server: [mssql, ms sql, microsoft sql server]
+  mongodb: [mongo]
+  scikit-learn: [sklearn, scikit learn, scikit]
+  tensorflow: [tf, tensorflow 2, tf2]
+  pytorch: [torch]
+  hugging face: [huggingface, hf]
+  transformers: [transformer, hugging face transformers, huggingface transformers]
+  arabert: [ara bert]
+  natural language processing: [nlp]
+  computer vision: [cv]
+  machine learning: [ml]
+  deep learning: [dl]
+  artificial intelligence: [ai]
+  generative ai: [genai, gen ai]
+  llm applications: [llm, llms, large language models, large language model, llm apps]
+  retrieval augmented generation: [rag]
+  langchain: [lang chain]
+  llamaindex: [llama index]
+  vector databases: [vector database, vector db, vector dbs, vector store, vector stores]
+  chromadb: [chroma, chroma db]
+  opencv: [open cv, cv2]
+  yolo: [yolov5, yolov7, yolov8, yolov11, yolo v8]
+  data visualization: [data visualisation, visualization, visualisation, dataviz]
+  power bi: [powerbi, microsoft power bi, ms power bi]
+  excel: [microsoft excel, ms excel]
+  a/b testing: [a/b tests, a/b test, ab testing, ab tests, split testing]
+  statistics: [statistical analysis, statistic]
+  experiment design: [experimental design, design of experiments, doe]
+  fastapi: [fast api]
+  rest api: [rest apis, restful api, restful apis]
+  git: [github, gitlab, bitbucket, version control]
+  kubernetes: [k8s]
+  ci/cd: [cicd, continuous integration]
+  aws: [amazon web services]
+  gcp: [google cloud, google cloud platform]
+  azure: [microsoft azure]
+  apache spark: [spark, pyspark]
+  javascript: [js]
+  typescript: [ts]
+  c++: [cpp]
+  c#: [csharp]
+  r: [r language, r programming]
+  object oriented programming: [oop]
+  data structures and algorithms: [dsa]
+
+# specific skill: [broader skills it proves]. Followed upward, so arabert -> bert -> transformers.
+# A CV skill also counts for its broader skills (PostgreSQL satisfies "SQL"). The reverse
+# (CV "SQL", job "PostgreSQL") or a sibling (CV TensorFlow, job PyTorch) only counts as partial.
+# Keep parents narrow: a parent must be a skill a job post could ask for by itself.
+families:
+  arabert: [bert]
+  bert: [transformers, natural language processing]
+  pytorch: [deep learning]
+  tensorflow: [deep learning]
+  keras: [deep learning]
+  deep learning: [machine learning]
+  scikit-learn: [machine learning]
+  xgboost: [machine learning]
+  lightgbm: [machine learning]
+  power bi: [data visualization]
+  tableau: [data visualization]
+  plotly: [data visualization]
+  matplotlib: [data visualization]
+  seaborn: [data visualization]
+  looker: [data visualization]
+  langchain: [llm applications]
+  llamaindex: [llm applications]
+  retrieval augmented generation: [llm applications]
+  chromadb: [vector databases]
+  faiss: [vector databases]
+  pinecone: [vector databases]
+  weaviate: [vector databases]
+  qdrant: [vector databases]
+  milvus: [vector databases]
+  postgresql: [sql]
+  mysql: [sql]
+  sqlite: [sql]
+  sql server: [sql]
+  duckdb: [sql]
+  mongodb: [nosql]
+  fastapi: [python web frameworks]
+  flask: [python web frameworks]
+  django: [python web frameworks]
+  sagemaker: [aws]
+  s3: [aws]
+  ec2: [aws]
+  opencv: [computer vision]
+  yolo: [computer vision]
+  mediapipe: [computer vision]
+  apache spark: [big data]
+  hadoop: [big data]
+  a/b testing: [experiment design]
+  experiment design: [statistics]
+
+# Short or ambiguous names: they match only as a whole skill entry ("R", "CV"),
+# never when found inside a longer phrase ("cloud ML platforms" does not mean "ML").
+exact_only: [r, c, go, cv, tf, ts, js, ai, ml, dl, hf, doe, dsa, oop, torch, rest]
+
+# Words cut from the START and END of a phrase before it is looked up
+# ("hands-on experience with Pandas" -> "pandas", "deep learning framework" -> "deep learning").
+filler: [a, an, the, and, or, with, in, of, "on", at, to, for, using, use, least, one, hands, practical,
+         experience, experienced, strong, solid, good, excellent, basic, advanced, working, proven,
+         proficiency, proficient, knowledge, understanding, familiarity, familiar, ability, skills, skill,
+         tools, tool, framework, frameworks, library, libraries, models, model, platforms, platform,
+         concepts, fundamentals, preferably, etc, related, programming]
+
+# A partial match counts this share of a full match (fit_check and the Critic's Match Score)
+partial_credit: 0.5

@@ -20,11 +20,12 @@ from agents.writer.llm_schemas import (
 )
 from graph.builder import build_graph
 from graph.session import answer_question, get_session_state, start_session
+from tests.fakes import fake_agents
 from tests.helpers import JOB_TEXT
 from tests.profile.helpers import kinds_in_prompt, out_for_kinds, sample_raw
 from tests.test_interview_graph import fake_llm as interview_llm
 
-REAL_MODES = {"profile": "real", "job_intel": "fake", "writer": "real", "critic": "fake", "interview": "real"}
+FAKED = ("job_intel", "critic")        # the first tests keep these two as stand-ins
 
 # The fake critic (tests/fixtures/critique_fail.json) flags this exact text as unsupported,
 # so the stubbed writer "invents" it in the first draft and the repair must remove it.
@@ -87,7 +88,7 @@ def writer_llm(monkeypatch) -> WriterLLM:
 
 def start(scenario: str) -> tuple:
     """Start a session and get past the low_fit question."""
-    graph = build_graph(scenario=scenario, modes=REAL_MODES)
+    graph = build_graph(agents=fake_agents(scenario, FAKED))
     question = start_session(graph, scenario, sample_raw(), JOB_TEXT)
     assert question["kind"] == "low_fit"
     return graph, answer_question(graph, scenario, {"continue": True})
@@ -194,7 +195,6 @@ def test_empty_interview_plan_ends_the_session(writer_llm, monkeypatch):
 
 # ---------------- All five agents real (Job Intel and the Critic too) ----------------
 
-ALL_REAL_MODES = REAL_MODES | {"job_intel": "real", "critic": "real"}
 
 
 @pytest.fixture
@@ -225,7 +225,6 @@ class CriticLLM:
             claim_checks=[
                 ClaimCheckOut(
                     bullet_id=claim["bullet_id"],
-                    bullet_text=claim["bullet_text"],
                     verdict="unsupported" if claim["bullet_text"] == UNSUPPORTED else "supported",
                     reason="No source mentions A/B tests." if claim["bullet_text"] == UNSUPPORTED
                     else "Stated in the cited source.",
@@ -245,7 +244,7 @@ def critic_llm(job_llm, monkeypatch) -> CriticLLM:
 
 
 def start_all_real(session_id: str) -> tuple:
-    graph = build_graph(scenario="happy", modes=ALL_REAL_MODES)
+    graph = build_graph()
     question = start_session(graph, session_id, sample_raw(), JOB_TEXT)
     assert question["kind"] == "low_fit"
     return graph, answer_question(graph, session_id, {"continue": True})
@@ -317,6 +316,6 @@ def test_all_five_real_agents_run_a_full_session(writer_llm, job_llm, critic_llm
 
 def test_real_job_intel_rejecting_the_post_asks_the_user(job_llm):
     job_llm.reply = job_llm.reply.model_copy(update={"is_valid_job_post": False})
-    graph = build_graph(scenario="happy", modes=ALL_REAL_MODES)
+    graph = build_graph()
     question = start_session(graph, "not-a-job", sample_raw(), JOB_TEXT)
     assert question["kind"] == "not_a_job"

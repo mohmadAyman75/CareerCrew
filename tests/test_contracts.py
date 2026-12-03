@@ -6,7 +6,7 @@ If one of these fails, a schema changed and the team must agree on it.
 import pytest
 from pydantic import ValidationError
 
-from agents.fakes import load_fixture
+from tests.fakes import load_fixture
 from schemas.critique import Critique
 from schemas.interview import InterviewTurn
 from schemas.job import GapReport, JobAnalysis

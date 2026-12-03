@@ -1,0 +1,66 @@
+# CareerCrew control panel: the settings you change most, all in one file.
+# Every value here lives ONLY here. Fine-tuning numbers (chunk sizes, grounding, weights)
+# stay in configs/<agent>.yaml. Read through config.py: load_settings(), model_settings().
+
+# ---------------- Run: scripts/run_session.py (command-line flags override these) ----------------
+run:
+  cv_path: data/samples/Mohamed_Ayman_CV_Fixed.pdf   # PDF, DOCX or TXT. Real CVs go in data/private/ (git-ignored)
+  job_path: data/samples/job_01.txt
+  interactive_interview: false                # true = you type the interview answers
+
+# ---------------- Session limits ----------------
+session:
+  max_rounds: 3                 # writer -> critic rounds before the user is asked to approve
+  min_fit_score: 40             # below this (0-100), ask the user if they want to tailor anyway
+  min_parse_confidence: 0.6     # below this (0-1), ask the user to confirm the CV was read right
+  critic_pass_threshold: 75     # the Critic passes a draft at this Match Score (0-100) with no unsupported claim
+
+# ---------------- Models (Groq) ----------------
+# primary      tried first
+# fallback     tried after a failure (null = none). Profile and Writer fall back only after a
+#              429 or a bad/truncated JSON answer (Groq 400 json_validate_failed)
+# reasoning_effort  low | medium | high (sent only to openai/gpt-oss-* models). Reasoning tokens
+#              count against max_completion_tokens: higher effort = more risk of a cut-off answer
+# temperature  0 = repeatable output; higher = more varied wording
+# max_completion_tokens  output cap INCLUDING reasoning. Groq's free tier allows 8,000 tokens
+#              per minute per model and counts prompt + this cap, so prompt + cap must stay
+#              under 8,000 (the largest prompt, the Critic's, is ~3,900). A cut-off answer
+#              makes Groq return 400 json_validate_failed, then the fallback model is tried.
+models:
+  profile:                          # CV -> profile (extraction, one call per CV chunk)
+    primary: openai/gpt-oss-20b
+    fallback: openai/gpt-oss-120b
+    reasoning_effort: low
+    temperature: 0
+    max_completion_tokens: 4096     # measured: <= 900 used
+  job_intel:                        # job post -> requirements (extraction)
+    primary: openai/gpt-oss-20b
+    fallback: openai/gpt-oss-120b
+    reasoning_effort: low
+    temperature: 0
+    max_completion_tokens: 4096     # measured: ~1,100 used
+  writer:                           # tailored resume
+    primary: openai/gpt-oss-120b
+    fallback: openai/gpt-oss-20b
+    reasoning_effort: low           # medium used ~2,000 reasoning tokens and could run out
+    temperature: 0.4
+    max_completion_tokens: 4096     # measured: prompt <= 3,430, output <= 1,310
+  critic:                           # fact check + review
+    primary: openai/gpt-oss-120b
+    fallback: openai/gpt-oss-20b
+    reasoning_effort: low
+    temperature: 0
+    max_completion_tokens: 3500     # measured: prompt ~3,900 (largest), output <= 2,625
+  interview:
+    planner:                        # plans the 6-8 questions
+      primary: openai/gpt-oss-20b
+      fallback: openai/gpt-oss-120b
+      reasoning_effort: low
+      temperature: 0.6
+      max_completion_tokens: 3000   # measured: prompt ~1,830, output ~320
+    scorer:                         # scores each answer
+      primary: openai/gpt-oss-120b
+      fallback: qwen/qwen3.8-27b
+      reasoning_effort: low
+      temperature: 0
+      max_completion_tokens: 3000

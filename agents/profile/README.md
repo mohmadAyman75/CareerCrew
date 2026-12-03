@@ -7,11 +7,11 @@ id (`exp1_b2`), and every skill is linked to the bullets that prove it. The agen
 |---|---|
 | Reads from the state | `cv_text` (and `session_id` for the logs) |
 | Writes to the state | `profile`, `events` (nothing else, as `graph/state.py` requires) |
-| Settings | `configs/profile.yaml` (model, chunk size, thresholds, confidence weights) |
+| Settings | `configs/profile.yaml` (chunk size, thresholds, confidence weights); model in `configs/settings.yaml` |
 | Model | `openai/gpt-oss-20b`, fallback `openai/gpt-oss-120b` on a 429 (spec section 6) |
 
 ## Plug it in
-`configs/agents.yaml`: change `profile: fake` to `profile: real`. Needs `GROQ_API_KEY` in `.env`.
+Always on: the graph loads the real agent (`graph/registry.py`). Needs `GROQ_API_KEY` in `.env`.
 
 ## How it works
 ```

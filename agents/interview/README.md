@@ -47,7 +47,7 @@ neutral 3/5 scores with a feedback line that says automatic scoring was unavaila
 ## Files
 
 - `agent.py`: `run(state) -> dict`
-- `llm_client.py`: `structured_call(role, schema, system, user)`, a thin adapter over `core/llm.py`; model settings in `configs/interview.yaml`
+- `llm_client.py`: `structured_call(role, schema, system, user)`, a thin adapter over `core/llm.py`; model settings in `configs/settings.yaml` → `models.interview`
 - `llm_schemas.py`: strict-safe LLM output models
 - `prompts/`: `system.md`, `question_planner.md`, `answer_evaluator.md`
 - `demo_session.py`: runs the real agent inside the graph

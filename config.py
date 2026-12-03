@@ -28,3 +28,24 @@ def load_yaml(file_name: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError(f"{path} must contain a YAML mapping (key: value lines)")
     return data
+
+
+def load_settings(section: str) -> dict:
+    """One section of the control panel configs/settings.yaml: "run", "session" or "models"."""
+    settings = load_yaml("settings.yaml")
+    if section not in settings:
+        raise KeyError(f"configs/settings.yaml has no '{section}' section")
+    return settings[section]
+
+
+def model_settings(agent: str) -> dict:
+    """configs/settings.yaml -> models.<agent> (primary, fallback, reasoning_effort, temperature)."""
+    models = load_settings("models")
+    if agent not in models:
+        raise KeyError(f"configs/settings.yaml has no models.{agent}")
+    return models[agent]
+
+
+def model_ids(cfg: dict) -> list[str]:
+    """[primary, fallback] without an empty fallback."""
+    return [model for model in (cfg["primary"], cfg.get("fallback")) if model]

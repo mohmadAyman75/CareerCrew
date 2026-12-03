@@ -1,11 +1,12 @@
 """
-fakes.py  —  fake versions of the 5 worker agents (owner: Member 1).
+fakes.py  —  TEST stand-ins for the 5 worker agents (owner: Member 1). Never used by the app.
 
 Each fake has the same shape as the real agent: it takes the state and
 returns only the keys it owns. Instead of calling an LLM, it loads a
 ready-made sample from tests/fixtures/.
 
-This lets us build and test the whole graph before the real agents exist.
+Tests plug them in with build_graph(agents=fake_agents(scenario, ...)), to test every
+route of the Supervisor without the network.
 
 A "scenario" changes the samples a little, so we can test every route:
     happy                  everything goes well
@@ -17,10 +18,11 @@ A "scenario" changes the samples a little, so we can test every route:
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from config import ROOT
 from core.events import make_event
+from graph.registry import WORKER_AGENTS
 from graph.validate import require
 from schemas.critique import Critique
 from schemas.interview import InterviewTurn
@@ -39,7 +41,7 @@ SCENARIOS = (
     "critic_rejects_always",
 )
 
-UNCLEAR_PARSE_CONFIDENCE = 0.4   # below the 0.6 limit in configs/supervisor.yaml
+UNCLEAR_PARSE_CONFIDENCE = 0.4   # below the 0.6 limit in configs/settings.yaml
 
 
 # ---------------- Helpers ----------------
@@ -137,3 +139,8 @@ def get_fake(name: str, scenario: str = "happy") -> Callable[[dict], dict]:
 
     run.__name__ = f"fake_{name}"
     return run
+
+
+def fake_agents(scenario: str = "happy", names: Iterable[str] = WORKER_AGENTS) -> dict[str, Callable[[dict], dict]]:
+    """{name: fake run} for build_graph(agents=...). Agents not in `names` stay real."""
+    return {name: get_fake(name, scenario) for name in names}

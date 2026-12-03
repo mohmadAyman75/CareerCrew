@@ -7,6 +7,8 @@ The shape is a hub and spoke:
 Every step returns to the Supervisor, and only the Supervisor decides what runs next.
 """
 
+from collections.abc import Callable
+
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
@@ -37,22 +39,27 @@ SAVED_SCHEMAS = [
 ]
 
 
-def build_graph(scenario: str = "happy", modes: dict | None = None, checkpointer=None):
+def build_graph(agents: dict[str, Callable[[dict], dict]] | None = None, checkpointer=None):
     """
-    Build and compile the graph.
+    Build and compile the graph with the real agents.
 
-    scenario      used by the fake agents (see agents/fakes.py)
-    modes         {"profile": "fake", ...}; read from configs/agents.yaml when not given
+    agents        tests only: {"critic": stand_in_run, ...} replaces those worker nodes
+                  (see tests/fakes.py). The app never passes it
     checkpointer  saves the state between pauses; in memory when not given
                   (a SQLite checkpointer comes later, so sessions survive a restart)
     """
+    agents = agents or {}
+    unknown = set(agents) - set(WORKER_AGENTS)
+    if unknown:
+        raise ValueError(f"Unknown agents: {sorted(unknown)}. Known agents: {list(WORKER_AGENTS)}")
+
     graph = StateGraph(GraphState)
 
     graph.add_node("supervisor", supervisor.run)
     graph.add_node("fit_check", fit_check.run)
     graph.add_node("ask_user", ask_user)
     for name in WORKER_AGENTS:
-        graph.add_node(name, get_agent(name, scenario, modes))
+        graph.add_node(name, agents.get(name) or get_agent(name))
 
     graph.add_edge(START, "supervisor")
     for step in STEPS:

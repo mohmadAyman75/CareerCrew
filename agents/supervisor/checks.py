@@ -14,15 +14,16 @@ So every check returns:
     None   -> everything is fine
     str    -> the problem, written as a message for the user
 
-The numbers live in configs/supervisor.yaml.
+The numbers live in configs/supervisor.yaml (input checks) and configs/settings.yaml (session limits).
 """
 
-from config import load_yaml
+from config import load_settings, load_yaml
 from graph.validate import require, require_dict
 from schemas.job import JobAnalysis
 from schemas.profile import CandidateProfile
 
 SETTINGS = load_yaml("supervisor.yaml")
+SESSION = load_settings("session")      # min_parse_confidence, min_fit_score, max_rounds
 
 
 # ---------------- Pure functions: they take a value, easy to test ----------------
@@ -123,7 +124,7 @@ def cv_is_clear(state: dict) -> str | None:
     """After Profile: was the CV read with enough confidence?"""
     profile = require(state, "profile", CandidateProfile)
 
-    if profile.parse_confidence < SETTINGS["min_parse_confidence"]:
+    if profile.parse_confidence < SESSION["min_parse_confidence"]:
         return (
             "Some parts of your CV were not clear to us. "
             "Please check the extracted sections and confirm, or upload a clearer CV."
@@ -135,7 +136,7 @@ def fit_is_high_enough(state: dict) -> str | None:
     """After fit_check: is the CV close enough to the job to be worth tailoring?"""
     fit_score = require(state, "fit_score", (int, float))
 
-    if fit_score < SETTINGS["min_fit_score"]:
+    if fit_score < SESSION["min_fit_score"]:
         return (
             f"Your CV matches this job at only {fit_score:.0f}/100. "
             "See the gap report. Do you want to tailor the CV anyway?"

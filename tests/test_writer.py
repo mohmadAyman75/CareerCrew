@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from agents.fakes import load_fixture
+from tests.fakes import load_fixture
 from agents.writer.agent import (
     WriterOutputError,
     extract_profile_facts,
@@ -438,9 +438,9 @@ def make_failing_critique(draft: TailoredResume) -> Critique:
 
 
 def test_llm_client_uses_writer_config_and_core_llm(monkeypatch):
-    """agents/writer/llm_client.py goes through core.llm.structured_call with configs/writer.yaml."""
+    """agents/writer/llm_client.py goes through core.llm.structured_call with configs/settings.yaml."""
     from agents.writer import llm_client
-    from config import load_yaml
+    from config import model_ids, model_settings
 
     seen = {}
 
@@ -451,9 +451,10 @@ def test_llm_client_uses_writer_config_and_core_llm(monkeypatch):
     monkeypatch.setattr("core.llm.structured_call", fake_core_call)
     assert llm_client.structured_call(WriterResumeOut, "sys", "user") == "ok"
 
-    cfg = load_yaml("writer.yaml")["model"]
+    cfg = model_settings("writer")
     assert seen["schema"] is WriterResumeOut
-    assert seen["models"] == [cfg["primary"]]
+    assert seen["models"] == model_ids(cfg)
+    assert seen["max_tokens"] == cfg["max_completion_tokens"] and seen["fallback_on"] == "transient"
     assert seen["temperature"] == cfg["temperature"]
     assert seen["agent"] == "writer"
 
@@ -572,3 +573,51 @@ def test_convert_docx_to_pdf_successful_invocation(tmp_path):
         assert "--headless" in cmd_args
         assert "--convert-to" in cmd_args
         assert "pdf" in cmd_args
+
+
+# ==============================================================================
+# Token budget: compact prompt inputs, no repair of claims nobody read
+# ==============================================================================
+
+
+def test_compact_profile_keeps_ids_and_facts_but_drops_noise(sample_profile):
+    from agents.writer.agent import compact_profile, extract_profile_facts
+
+    compact = compact_profile(sample_profile)
+    text = str(compact)
+    assert "esco_id" not in text and "evidence_ids" not in text and "parse_confidence" not in text
+    for fact_id in extract_profile_facts(sample_profile):           # every citable id is still there
+        assert f"'{fact_id}'" in text
+    first = sample_profile.experiences[0]
+    assert compact["experiences"][0]["bullets"][0] == {"id": first.bullets[0].id, "text": first.bullets[0].text}
+    assert len(str(compact)) < len(str(sample_profile.model_dump()))
+
+
+def test_compact_job_splits_skill_names_by_importance(sample_job):
+    from agents.writer.agent import compact_job
+
+    job = compact_job(sample_job)
+    musts = [r.label or r.raw for r in sample_job.requirements if r.importance == "must"]
+    assert job["title"] == sample_job.title and job["required_skills"] == musts
+    assert "esco_id" not in str(job)
+
+
+def test_initial_prompt_lists_skill_names_not_dict_dumps(first_draft_state, fake_llm):
+    fake_llm.reply = resume_out(["exp1_b1"], ("Built models.", ["exp1_b1"]))
+    run(first_draft_state)
+    user = fake_llm.calls[0]["user"]
+    assert "'importance'" not in user and "esco_id" not in user and "parse_confidence" not in user
+
+
+def test_claims_the_critic_could_not_verify_are_not_repaired(sample_profile, sample_draft, fake_llm):
+    from agents.critic.agent import NOT_VERIFIED
+
+    critique = Critique(
+        match_score=60.0, score_breakdown={}, feedback=[], passed=False,
+        claim_checks=[ClaimCheck(bullet_text=sample_draft.summary.text, verdict="partial", reason=NOT_VERIFIED)],
+    )
+    state = {"profile": sample_profile, "job": {}, "gap": {}, "round": 2, "critique": None,
+             "last_critique": critique, "draft": sample_draft}
+    result = run(state)
+    assert fake_llm.calls == []                                     # nothing actionable: no LLM call
+    assert result["draft"].summary == sample_draft.summary

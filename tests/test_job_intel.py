@@ -2,7 +2,7 @@
 
 import pytest
 
-from agents.fakes import load_fixture
+from tests.fakes import load_fixture
 from agents.job_intel import agent as job_intel
 from agents.job_intel.llm_schemas import JobAnalysisOut, RequirementOut
 from core.llm import LLMUnavailableError
@@ -188,5 +188,4 @@ def test_llm_client_uses_job_intel_config_and_core_llm(monkeypatch):
 def test_registry_loads_this_run():
     from graph.registry import get_agent
 
-    modes = {"profile": "fake", "job_intel": "real", "writer": "fake", "critic": "fake", "interview": "fake"}
-    assert get_agent("job_intel", modes=modes) is job_intel.run
+    assert get_agent("job_intel") is job_intel.run

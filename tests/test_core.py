@@ -2,7 +2,7 @@
 
 import pytest
 
-from agents.fakes import event as fakes_event
+from tests.fakes import event as fakes_event
 from agents.interview import llm_client as interview_llm
 from agents.interview.agent import _event as interview_event
 from agents.profile import llm_client as profile_llm
@@ -41,11 +41,11 @@ class FakeGroq:
                 fake.messages.append(messages)
                 if isinstance(outcome, Exception):
                     raise outcome
-                return outcome
+                return {"raw": None, "parsed": outcome, "parsing_error": None}
 
         class Model:
-            def with_structured_output(self, schema, method, strict):
-                assert (method, strict) == ("json_schema", True)
+            def with_structured_output(self, schema, method, strict, include_raw):
+                assert (method, strict, include_raw) == ("json_schema", True, True)
                 return Structured()
 
         return Model()
@@ -91,16 +91,31 @@ def test_fallback_on_any_error(groq):
     assert len(fake.built) == 2
 
 
-def test_rate_limit_policy_raises_other_errors_at_once(groq):
+def test_transient_policy_raises_other_errors_at_once(groq):
     fake = groq({"openai/gpt-oss-20b": ValueError("bad"), "openai/gpt-oss-120b": Answer(text="ok")})
     with pytest.raises(ValueError, match="bad"):
-        call(fallback_on="rate_limit", wrap_errors=False)
+        call(fallback_on="transient", wrap_errors=False)
     assert len(fake.built) == 1
 
 
-def test_rate_limit_policy_moves_on_after_429(groq):
+def test_transient_policy_moves_on_after_429(groq):
     groq({"openai/gpt-oss-20b": RateLimitError("429"), "openai/gpt-oss-120b": Answer(text="ok")})
-    assert call(fallback_on="rate_limit") == Answer(text="ok")
+    assert call(fallback_on="transient") == Answer(text="ok")
+
+
+def test_transient_policy_moves_on_after_truncated_json(groq):
+    truncated = RuntimeError("Error code: 400 - {'error': {'code': 'json_validate_failed', "
+                             "'message': 'max completion tokens reached before generating a valid document'}}")
+    groq({"openai/gpt-oss-20b": truncated, "openai/gpt-oss-120b": Answer(text="ok")})
+    assert call(fallback_on="transient") == Answer(text="ok")
+
+
+def test_max_tokens_is_sent_as_the_output_cap(groq):
+    fake = groq({"openai/gpt-oss-20b": Answer(text="ok")})
+    call(max_tokens=3000)
+    assert fake.built[0][1]["max_tokens"] == 3000
+    call()
+    assert "max_tokens" not in fake.built[1][1]
 
 
 def test_wrapped_error_lists_every_model(groq):
@@ -135,7 +150,7 @@ def test_user_role_is_passed_through(groq):
 
 # ---------------- agent adapters keep their old behavior ----------------
 
-def test_profile_adapter_uses_its_yaml_and_falls_back_only_on_429(groq):
+def test_profile_adapter_falls_back_only_on_transient_errors(groq):
     fake = groq({"openai/gpt-oss-20b": RateLimitError("429"), "openai/gpt-oss-120b": Answer(text="ok")})
     assert profile_llm.structured_call(Answer, "sys", "usr") == Answer(text="ok")
     assert fake.messages[0][1][0] == "human"
@@ -148,9 +163,9 @@ def test_profile_adapter_uses_its_yaml_and_falls_back_only_on_429(groq):
 def test_interview_roles_match_the_old_hard_coded_values():
     assert interview_llm.ROLES == {
         "planner": {"models": ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-                    "temperature": 0.6, "reasoning_effort": "low"},
+                    "temperature": 0.6, "reasoning_effort": "low", "max_tokens": 3000},
         "scorer": {"models": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
-                   "temperature": 0.0, "reasoning_effort": "low"},
+                   "temperature": 0.0, "reasoning_effort": "low", "max_tokens": 3000},
     }
 
 
@@ -179,3 +194,44 @@ def test_read_prompt(tmp_path):
     assert read_prompt(tmp_path, "system.md") == "héllo"
     with pytest.raises(FileNotFoundError, match="missing.md"):
         read_prompt(tmp_path, "missing.md")
+
+
+# ---------------- config.py: the control panel configs/settings.yaml ----------------
+
+def test_settings_has_every_section_and_every_agent_model():
+    from config import load_settings, model_ids, model_settings
+
+    assert set(load_settings("run")) == {"cv_path", "job_path", "interactive_interview"}
+    assert set(load_settings("session")) == {"max_rounds", "min_fit_score", "min_parse_confidence", "critic_pass_threshold"}
+    roles = [model_settings(a) for a in ("profile", "job_intel", "writer", "critic")]
+    roles += list(model_settings("interview").values())
+    for cfg in roles:
+        assert {"primary", "fallback", "reasoning_effort", "temperature", "max_completion_tokens"} <= set(cfg)
+        assert 0 < cfg["max_completion_tokens"] <= 5000      # prompt + cap must fit 8,000 tokens/minute
+        assert model_ids(cfg)[0] == cfg["primary"]
+
+
+def test_model_ids_skips_an_empty_fallback():
+    from config import model_ids
+
+    assert model_ids({"primary": "a", "fallback": None}) == ["a"]
+    assert model_ids({"primary": "a", "fallback": "b"}) == ["a", "b"]
+
+
+def test_unknown_settings_section_or_agent_raises():
+    from config import load_settings, model_settings
+
+    with pytest.raises(KeyError, match="nope"):
+        load_settings("nope")
+    with pytest.raises(KeyError, match="models.nope"):
+        model_settings("nope")
+
+
+@pytest.mark.parametrize("name", ["profile", "job_intel", "writer", "critic", "supervisor"])
+def test_moved_values_live_only_in_settings_yaml(name):
+    from config import load_yaml
+
+    data = load_yaml(f"{name}.yaml")
+    assert "model" not in data and "models" not in data
+    assert not {"max_rounds", "min_fit_score", "min_parse_confidence"} & set(data)
+    assert "pass_threshold" not in data.get("match_score", {})
