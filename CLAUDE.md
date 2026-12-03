@@ -39,9 +39,10 @@ agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 
 
 ## Commands (run from repo root)
 ```bash
-venv/Scripts/python.exe -m pytest -q                                    # all tests (205 passing)
+venv/Scripts/python.exe -m pytest -q                                    # all tests (211 passing)
 venv/Scripts/python.exe -m pytest -q tests/profile                      # one agent: also tests/test_writer.py,
                                                                         #   tests/test_interview_agent.py tests/test_interview_graph.py
+venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py           # full sessions, profile+writer+interview real, LLM stubbed
 venv/Scripts/python.exe -m pytest -q tests/test_router.py tests/test_phase.py tests/test_checks.py tests/test_actions.py
 venv/Scripts/python.exe -m scripts.run_session --scenario happy         # also: not_a_job unclear_cv low_fit
                                                                         #   critic_rejects_once critic_rejects_always
@@ -63,8 +64,10 @@ venv/Scripts/python.exe -m agents.interview.demo_session                # --inte
 | Deep detail on one agent (pipeline, design notes) | `agents/<name>/README.md` |
 
 ## Open issues (details in `agents_contracts.md` → Writer / Profile)
-- `round` is incremented twice per writer trip (Supervisor `route_to` AND writer `run`). Breaks after the 1st rejection
-- Writer reads its model from `state["llm"]`: not in GraphState, not serializable by the checkpointer
+- Writer: an invented `source_id` raises in `validate_writer_output` → the whole session crashes (no retry / ask_user)
+- Profile: every LLM call failing raises out of the graph; the API must catch it and show a message
+- Interview: if the question bank ever returns `[]`, the Supervisor re-routes to interview forever
+- `router.decide` checks `round` before `stopped`, so a bad `round` makes even "stop" raise
 - `job_intel` and `critic` exist only as fakes. `tools/skill_normalizer.py` and `tools/match_score.py` not written yet
 - Nobody strips the CV contact block before the graph yet (API should call `agents.profile.tools.strip_contact`)
 

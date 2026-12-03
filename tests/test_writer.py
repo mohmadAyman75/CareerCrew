@@ -53,6 +53,25 @@ def sample_draft() -> TailoredResume:
     return TailoredResume(**load_fixture("draft"))
 
 
+class FakeWriterLLM:
+    """Stands in for agents.writer.agent.structured_call: records each call, returns `reply`."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.reply = None
+
+    def __call__(self, schema, system, user):
+        self.calls.append({"schema": schema, "system": system, "user": user})
+        return self.reply
+
+
+@pytest.fixture
+def fake_llm(monkeypatch) -> FakeWriterLLM:
+    fake = FakeWriterLLM()
+    monkeypatch.setattr("agents.writer.agent.structured_call", fake)
+    return fake
+
+
 # ==============================================================================
 # 1. Schema & Strict-Mode Compliance Tests
 # ==============================================================================
@@ -145,9 +164,9 @@ def test_validate_writer_output_hallucinated_id(sample_draft, sample_profile):
 
 
 def test_run_initial_draft_round_0(
-    sample_profile, sample_job, sample_gap, sample_draft
+    sample_profile, sample_job, sample_gap, sample_draft, fake_llm
 ):
-    """Round 0 generates initial draft and increments round to 1."""
+    """No draft yet: one call writes the whole draft. `round` belongs to the Supervisor."""
     llm_out = WriterResumeOut(
         version=1,
         summary=WriterBulletOut(
@@ -166,28 +185,22 @@ def test_run_initial_draft_round_0(
         ],
     )
 
-    mock_llm = MagicMock()
-    mock_structured = MagicMock()
-    mock_structured.invoke.return_value = llm_out
-    mock_llm.with_structured_output.return_value = mock_structured
+    fake_llm.reply = llm_out
 
     state = {
         "profile": sample_profile,
         "job": sample_job,
         "gap": sample_gap,
-        "round": 0,
-        "llm": mock_llm,
+        "round": 1,
     }
 
     result = run(state)
 
-    assert result["round"] == 1
+    assert set(result) == {"draft", "events"}          # never writes `round`
     assert isinstance(result["draft"], TailoredResume)
+    assert result["draft"].version == 1
     assert result["draft"].summary.source_ids == sample_draft.summary.source_ids
-    assert "events" in result
-    mock_llm.with_structured_output.assert_called_once_with(
-        WriterResumeOut, method="json_schema", strict=True
-    )
+    assert [c["schema"] for c in fake_llm.calls] == [WriterResumeOut]
 
 
 # ==============================================================================
@@ -195,29 +208,46 @@ def test_run_initial_draft_round_0(
 # ==============================================================================
 
 
-def test_delta_repair_bypasses_when_critique_passed(sample_profile, sample_draft):
+def test_delta_repair_bypasses_when_critique_passed(sample_profile, sample_draft, fake_llm):
     """When critique.passed is True, regeneration is bypassed and draft returns unchanged."""
-    mock_llm = MagicMock()
     critique = Critique(**load_fixture("critique_pass"))
 
     state = {
         "profile": sample_profile,
         "job": {},
         "gap": {},
-        "round": 1,
-        "critique": critique,
+        "round": 2,
+        "critique": None,                 # the Supervisor clears it before each trip
+        "last_critique": critique,
         "draft": sample_draft,
-        "llm": mock_llm,
     }
 
     result = run(state)
 
-    mock_llm.with_structured_output.assert_not_called()
-    assert result["round"] == 2
+    assert fake_llm.calls == []
+    assert "round" not in result
     assert result["draft"] == sample_draft
 
 
-def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_draft):
+def test_writer_ignores_cleared_critique_and_repairs_from_last_critique(
+    sample_profile, sample_draft, fake_llm
+):
+    """Regression: `critique` is always None on a repair trip; the review is in `last_critique`."""
+    state = {
+        "profile": sample_profile,
+        "job": {},
+        "gap": {},
+        "round": 2,
+        "critique": None,
+        "last_critique": None,
+        "draft": sample_draft,
+    }
+    result = run(state)
+    assert fake_llm.calls == []
+    assert result["draft"] == sample_draft
+
+
+def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_draft, fake_llm):
     """Critic rejection isolates only flagged bullets and preserves supported bullets untouched."""
     original_supported_text = sample_draft.sections[0].bullets[0].text
     original_supported_ids = list(sample_draft.sections[0].bullets[0].source_ids)
@@ -253,25 +283,26 @@ def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_dra
         ]
     )
 
-    mock_llm = MagicMock()
-    mock_structured = MagicMock()
-    mock_structured.invoke.return_value = repaired_output
-    mock_llm.with_structured_output.return_value = mock_structured
+    fake_llm.reply = repaired_output
 
     state = {
         "profile": sample_profile,
         "job": {},
         "gap": {},
-        "round": 1,
-        "critique": critique,
+        "round": 2,
+        "critique": None,                 # cleared by the Supervisor's route_to
+        "last_critique": critique,
         "draft": sample_draft,
-        "llm": mock_llm,
     }
 
     result = run(state)
 
-    assert result["round"] == 2
+    assert "round" not in result
+    assert [c["schema"] for c in fake_llm.calls] == [DeltaRepairOutput]
+    assert "sec_0_b_1" in fake_llm.calls[0]["user"]   # only the flagged bullet is sent
+    assert "sec_0_b_0" not in fake_llm.calls[0]["user"]
     updated_draft = result["draft"]
+    assert updated_draft.version == sample_draft.version + 1
 
     # 1. Supported bullet was NOT modified
     assert updated_draft.sections[0].bullets[0].text == original_supported_text
@@ -283,6 +314,27 @@ def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_dra
         == "Built a Scikit-learn churn prediction model validated on the test set."
     )
     assert updated_draft.sections[0].bullets[1].source_ids == flagged_source_ids
+
+
+def test_llm_client_uses_writer_config_and_core_llm(monkeypatch):
+    """agents/writer/llm_client.py goes through core.llm.structured_call with configs/writer.yaml."""
+    from agents.writer import llm_client
+    from config import load_yaml
+
+    seen = {}
+
+    def fake_core_call(schema, system, user, **kwargs):
+        seen.update(kwargs, schema=schema)
+        return "ok"
+
+    monkeypatch.setattr("core.llm.structured_call", fake_core_call)
+    assert llm_client.structured_call(WriterResumeOut, "sys", "user") == "ok"
+
+    cfg = load_yaml("writer.yaml")["model"]
+    assert seen["schema"] is WriterResumeOut
+    assert seen["models"] == [cfg["primary"]]
+    assert seen["temperature"] == cfg["temperature"]
+    assert seen["agent"] == "writer"
 
 
 # ==============================================================================

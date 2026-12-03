@@ -1,4 +1,4 @@
-# Resume Writer settings (owner: Member 4). Read by agents/writer/agent.py:get_default_llm().
+# Resume Writer settings (owner: Member 4). Read by agents/writer/llm_client.py.
 
 model:
   primary: openai/gpt-oss-120b

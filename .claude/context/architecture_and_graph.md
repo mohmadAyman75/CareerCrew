@@ -10,7 +10,8 @@
 | `draft` | `TailoredResume \| None` | writer |
 | `critique` | `Critique \| None` | critic (Supervisor resets it to None before each writer trip) |
 | `interview` | `list[InterviewTurn] \| None` | interview. `interview_plan` exists but is unused |
-| `next_steps: list[str]`, `instruction`, `question: Question \| None`, `round: int` | | Supervisor |
+| `next_steps: list[str]`, `instruction`, `question: Question \| None`, `round: int` | | Supervisor (only it writes `round`) |
+| `last_critique` | `Critique \| None` | Supervisor: the rejected review the writer repairs from |
 | `cv_confirmed`, `continue_low_fit`, `approved`, `stopped` | bool | `ask_user` (interview may set `stopped`) |
 | `events` | `Annotated[list[dict], operator.add]` | everyone: append only, never replace |
 
@@ -41,9 +42,9 @@ interview present → `done` if every turn scored, else `interviewing` · else `
 - Thresholds: `configs/supervisor.yaml` (`min_parse_confidence` 0.6, `min_fit_score` 40, `max_rounds` 3)
 
 ## Actions (`agents/supervisor/actions.py`)
-- `route_to(state, decision)` writes `next_steps`, `instruction`, `question`, `events`; if `next_steps == ["writer"]` also `round+1`, `critique=None`
+- `route_to(state, decision)` writes `next_steps`, `instruction`, `question`, `events`; if `next_steps == ["writer"]` also `round+1`, `last_critique=critique`, `critique=None`
 - `ask_user(state)` node: `interrupt({"kind", "text"})`, then `apply_answer(kind, answer)`, `question=None`, user event
-- Answers: any `{"stop": true}` → `stopped` · `fix_input`/`not_a_job` → `{"cv_text"}` and/or `{"job_text"}` → `RESET_RESULTS` + texts ·
+- Answers: any `{"stop": true}` → `stopped` · `fix_input`/`not_a_job` → `{"cv_text"}` and/or `{"job_text"}` → `RESET_RESULTS` (incl. `last_critique`) + texts ·
   `unclear_cv` `{"confirmed": bool}` or new `cv_text` · `low_fit` `{"continue": bool}` · `approve` `{"approved": bool}` · a `false` → `stopped`
 - Question kinds (`schemas/routing.py:QuestionKind`): `fix_input`, `not_a_job`, `unclear_cv`, `low_fit`, `approve`
 

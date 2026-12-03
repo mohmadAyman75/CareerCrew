@@ -7,13 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
 
+from agents.writer.llm_client import structured_call
 from agents.writer.llm_schemas import DeltaRepairOutput, WriterResumeOut
-from config import load_yaml
 from core.events import make_event as event
-from core.llm import build_chat_model
 from graph.state import GraphState
 from schemas.resume import TailoredBullet, TailoredResume, TailoredSection
 
@@ -117,17 +114,14 @@ def validate_writer_output(draft: TailoredResume, profile: Any) -> None:
 validate_draft = validate_writer_output
 
 
-def get_default_llm() -> BaseChatModel:
-    """Instantiate the Groq LLM under architectural engine constraints (configs/writer.yaml)."""
-    cfg = load_yaml("writer.yaml")["model"]
-    return build_chat_model(cfg["primary"], cfg["temperature"], cfg.get("reasoning_effort"))
-
-
 class ResumeWriterAgent:
-    """Orchestrates initial draft generation and surgical delta-repair loops."""
+    """Orchestrates initial draft generation and surgical delta-repair loops.
 
-    def __init__(self, llm: BaseChatModel | None = None):
-        self.llm = llm or get_default_llm()
+    Every LLM call goes through this module's `structured_call` (agents/writer/llm_client.py),
+    so tests patch `agents.writer.agent.structured_call`.
+    """
+
+    def __init__(self) -> None:
         self.system_template = _jinja_env.get_template("system.md")
         self.task_template = _jinja_env.get_template("task.md")
 
@@ -180,18 +174,8 @@ class ResumeWriterAgent:
             profile_json=compact_profile,
         )
 
-        structured_llm = self.llm.with_structured_output(
-            WriterResumeOut,
-            method="json_schema",
-            strict=True,
-        )
-
         # Prompt Caching: Static system instructions first, dynamic data last
-        messages = [
-            SystemMessage(content=system_content),
-            HumanMessage(content=task_content),
-        ]
-        result = structured_llm.invoke(messages)
+        result = structured_call(WriterResumeOut, system_content, task_content)
         draft = self._to_resume_model(result)
         return draft.model_copy(update={"version": 1})
 
@@ -354,18 +338,8 @@ class ResumeWriterAgent:
             source_facts=profile_facts,
         )
 
-        structured_llm = self.llm.with_structured_output(
-            DeltaRepairOutput,
-            method="json_schema",
-            strict=True,
-        )
-
         # Prompt Caching: Static system instructions first, dynamic data last
-        messages = [
-            SystemMessage(content=system_content),
-            HumanMessage(content=task_content),
-        ]
-        repair_output: DeltaRepairOutput = structured_llm.invoke(messages)
+        repair_output = structured_call(DeltaRepairOutput, system_content, task_content)
 
         repaired_map = {rb.bullet_id: rb for rb in repair_output.repaired_bullets}
 
@@ -399,20 +373,22 @@ def run(state: GraphState) -> dict[str, Any]:
     """LangGraph node execution function.
 
     Signature Contract: def run(state: GraphState) -> dict
-    Reads: profile, job, gap, round, critique, draft
-    Returns: {"draft": TailoredResume, "round": state.get("round", 0) + 1, "events": [...]}
+    Reads: profile, job, gap, draft, last_critique
+    Returns: {"draft": TailoredResume, "events": [...]}
+
+    `round` is owned by the Supervisor (it adds 1 on every trip here), so it is not returned.
+    The Supervisor clears `critique` before each trip and keeps the rejected one in
+    `last_critique`: that is the review to repair from.
     """
     profile = state.get("profile") or {}
     job = state.get("job") or {}
     gap = state.get("gap") or {}
-    current_round = state.get("round", 0)
-    critique = state.get("critique")
+    critique = state.get("last_critique")
     existing_draft = state.get("draft")
-    llm = state.get("llm")
 
-    agent = ResumeWriterAgent(llm=llm)
+    agent = ResumeWriterAgent()
 
-    if current_round == 0 or not existing_draft:
+    if not existing_draft:
         draft = agent.generate_initial_draft(profile=profile, job=job, gap=gap)
     else:
         resume_model = agent._to_resume_model(existing_draft)
@@ -430,6 +406,5 @@ def run(state: GraphState) -> dict[str, Any]:
 
     return {
         "draft": draft,
-        "round": current_round + 1,
         "events": [event("writer", f"Tailored draft v{draft.version} generated")],
     }

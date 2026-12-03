@@ -30,6 +30,7 @@ RESET_RESULTS = {
     "fit_score": None,
     "draft": None,
     "critique": None,
+    "last_critique": None,
     "interview": None,
     "round": 0,
     "instruction": None,
@@ -60,8 +61,11 @@ def route_to(state: dict, decision: RoutingDecision) -> dict:
     }
 
     # Every trip to the Writer is a new round, and the new draft needs a new review.
+    # The old review moves to last_critique, so the Writer can repair from it
+    # (None on the first trip, when there is no review yet).
     if decision.next_steps == ["writer"]:
         update["round"] = state.get("round", 0) + 1
+        update["last_critique"] = state.get("critique")
         update["critique"] = None
 
     return update

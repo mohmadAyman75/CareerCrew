@@ -29,15 +29,15 @@
 - Patch: `agents.interview.agent.structured_call` and `agents.interview.agent.interrupt` (tests: `test_interview_agent.py`, `test_interview_graph.py`)
 
 ## Resume Writer (`agents/writer/`, Member 4)
-- `profile`, `job`, `gap`, `round`, `critique`, `draft`, `llm` → `draft`, `round`, `events`. Config `configs/writer.yaml` (120b, temp 0.4, effort medium)
-- No draft → `generate_initial_draft` (version forced to 1); else critique → `delta_repair`: only `unsupported`/`partial` claim
+- `profile`, `job`, `gap`, `draft`, `last_critique` → `draft`, `events` (never `round`). Config `configs/writer.yaml` (120b, temp 0.4, effort medium)
+- No draft → `generate_initial_draft` (version forced to 1); else `last_critique` → `delta_repair`: only `unsupported`/`partial` claim
   checks are re-sent (matched by `bullet_id` like `summary`/`sec_0_b_1`, then by index, then by text); supported bullets stay locked
 - `validate_writer_output(draft, profile)` raises ValueError on empty or unknown `source_ids` (alias `validate_draft`)
-- Prompts: Jinja2 `prompts/system.md`, `prompts/task.md` (`mode` = `initial` | `repair`). No fallback model; LLM errors propagate
-- Patch: put a `MagicMock` in `state["llm"]` whose `.with_structured_output().invoke()` returns `WriterResumeOut`/`DeltaRepairOutput`
-- Gotchas: `state["llm"]` is not a GraphState key and won't serialize in a checkpointer.
-  `run` returns `round+1` while `route_to` already did `round+1` → double increment; after one rejection round = 4 and `decide` raises.
-  The fake writer doesn't increment, so graph tests miss it. Inputs read with `state.get(...) or {}` (no `require`)
+- Prompts: Jinja2 `prompts/system.md`, `prompts/task.md` (`mode` = `initial` | `repair`). LLM via `llm_client.structured_call`
+  (one model, no fallback; errors propagate; no key → `LLMConfigurationError`)
+- Patch: `agents.writer.agent.structured_call` (`tests/test_writer.py`; all-real graph: `tests/test_real_graph.py`)
+- Gotchas: inputs read with `state.get(...) or {}` (no `require`). An invented `source_id` raises → session crashes (no retry).
+  `ClaimCheck` has no `bullet_id`, so repair matches by text substring. `task.md` reads job fields that don't exist (`company`)
 
 ## Job Intel / Critic (not written: fakes only)
 - `job_intel`: `job_text` → `job: JobAnalysis`, `events`. Must set `is_valid_job_post`. Owner Member 3 (also `tools/skill_normalizer.py`)

@@ -37,6 +37,7 @@ class GraphState(TypedDict, total=False):
     instruction: str | None          # note for the next agent (e.g. the critic's feedback)
     question: Question | None        # the open question for the user
     round: int                       # writer rounds done, max 3
+    last_critique: Critique | None   # the rejected review the Writer repairs from (critique is cleared)
 
     # ---- User answers (owner: Supervisor, written by ask_user) ----
     cv_confirmed: bool               # user says the unclear CV is fine
