@@ -12,6 +12,11 @@ pydantic>=2.7,<3
 python-dotenv>=1.0
 pyyaml>=6.0
 
+# Web app (api/ serves the API and ui/)
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+
 # Prompt templates (Resume Writer)
 jinja2>=3.1
 

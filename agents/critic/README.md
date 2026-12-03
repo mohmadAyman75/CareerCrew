@@ -7,7 +7,7 @@ score, then returns a `Critique` through the existing LangGraph registry.
 ## Responsibilities
 
 - Calculate a deterministic Match Score.
-- Verify every summary and section bullet against Profile source IDs.
+- Verify the summary and every role and project bullet against Profile source IDs.
 - Classify evidence as `supported`, `partial`, or `unsupported`.
 - Detect unsupported numbers, invalid source IDs, and invented factual claims.
 - Check common resume formatting and writing-quality issues.
@@ -34,7 +34,8 @@ critique, events
 
 The engine is [tools/match_score.py](../../tools/match_score.py). The dimensions
 are must-have skills, nice-to-have skills, semantic relevance, seniority, and
-formatting.
+formatting. Section headings are fixed by the export template, so the format check looks
+only at pronouns, empty bullets, an empty summary, and a draft with no role and no project.
 
 The default values in `configs/critic.yaml` are **provisional** and need team
 approval:
@@ -54,7 +55,8 @@ Weights must be numeric, non-negative, and sum to 1.0.
 1. **Code checks (cannot be overruled).** Every `source_id` must be an id the Writer may cite
    (`exp1`, `exp1_b1`, `proj1`, `edu1`: the same set as the Writer's own check). Every number in
    a claim must appear in the cited source text. A bullet's source text includes its role's
-   title, organization and dates, and the summary may also use the profile's own summary.
+   title, organization, dates and tech stack, and the summary may also use the profile's own summary.
+   Claims and their ids (`summary`, `role_0_b_1`, `project_1_b_0`) come from `draft.bullet_items()`.
 2. **One LLM review** (`llm_client.structured_call` → `core/llm.py`, 120b then 20b on any error).
    It sends only the compact job and each claim with the text of its own cited sources, never
    the whole profile, to stay inside the 6,000-token budget. The LLM echoes `bullet_id` and

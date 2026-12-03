@@ -12,10 +12,11 @@ The text is split by marker lines: `### SECTION: <kind>`.
 - header: a job-title line goes to headline; a paragraph goes to summary.
 - summary: the paragraph, verbatim, goes to summary.
 - experience: each job, internship, volunteering or training entry goes to experiences. title is the role, organization is the employer.
-- projects: each project goes to projects. title is the project name; organization is "" unless the CV names a company, university or context.
+- projects: each project goes to projects. title is the project name; organization is "" unless the CV names a company, university or context ("Team Project").
+- In experiences and projects: a line that only lists tools or technologies ("Python, Streamlit, DuckDB") goes to tech_stack, one tool per item, as written. A line that only gives links ("GitHub: https://... | LinkedIn: View Post") goes to links, one link per item, as written ("GitHub: https://..."). Neither goes to bullets. Use [] when there is none.
 - education: each degree goes to education. degree is the program as written, institution is the school. GPA, honors, coursework and thesis lines go to details.
-- skills: one skill per item in skills ("Python", not "Languages: Python, Java"). Drop category labels. Do not add skill levels or years.
-- certifications: one entry per certificate or course, as written, with the issuer if it is on the same line.
+- skills: skill_groups keeps the CV's grouping. category is the group heading as written ("Machine Learning & Deep Learning"), or null when the CV has no headings. A sub-label inside a line ("NLP: Transformers, BERT") is not a category: keep the line's skills in the group. skills holds one skill per item ("Python", not "Languages: Python, Java"), as written ("Transformers (AraBERT)" stays one item). Do not add skill levels or years.
+- certifications: one entry per certificate or course. name as written, issuer when the CV gives one ("NVIDIA"), date when given (see Dates), else null.
 - unknown: the CV has no clear headings; decide the field for each part yourself.
 Sections you were not given stay empty: use [] for lists and null for headline and summary.
 

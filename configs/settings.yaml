@@ -7,6 +7,14 @@ run:
   cv_path: data/samples/Mohamed_Ayman_CV_Fixed.pdf   # PDF, DOCX or TXT. Real CVs go in data/private/ (git-ignored)
   job_path: data/samples/job_01.txt
   interactive_interview: false                # true = you type the interview answers
+  output_dir: data/private/output             # the tailored CV (.docx) goes here; holds real CV data, git-ignored
+  export_pdf: true                            # also make a PDF (needs LibreOffice; skipped with a note if missing)
+
+# ---------------- Web app: api/ + ui/ (uvicorn api.main:app) ----------------
+api:
+  max_upload_mb: 5              # the largest CV file the upload accepts (.pdf or .docx)
+  poll_interval_ms: 1500        # how often the UI asks for the session's progress
+  export_pdf: true              # offer the .pdf download (needs LibreOffice; hidden if it is missing)
 
 # ---------------- Session limits ----------------
 session:

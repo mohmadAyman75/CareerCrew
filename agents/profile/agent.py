@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.profile import grounding, llm_client
-from agents.profile.builder import build_candidate_profile, merge_extractions
+from agents.profile.builder import build_candidate_profile, merge_extractions, skill_names
 from agents.profile.chunking import DEFAULT_MAX_CHARS, Chunk, plan_chunks
 from agents.profile.llm_schemas import ProfileExtractionOut
 from agents.profile.settings import MIN_PARSE_CONFIDENCE, SETTINGS
@@ -209,7 +209,7 @@ def run(state: dict) -> dict[str, Any]:
         stats.warnings.append(f"chunks_failed:{len(results) - len(good)}/{len(results)}")
 
     merged = merge_extractions([r.out for r in good if r.out is not None])
-    skills, skill_warning = normalize_skills_safe(merged.skills)
+    skills, skill_warning = normalize_skills_safe(skill_names(merged))
     if skill_warning:
         stats.warnings.append(skill_warning)
 

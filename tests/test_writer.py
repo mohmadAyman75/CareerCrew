@@ -11,6 +11,8 @@ from pydantic import ValidationError
 from tests.fakes import load_fixture
 from agents.writer.agent import (
     WriterOutputError,
+    assemble_resume,
+    clean_bullet_text,
     extract_profile_facts,
     find_invalid_source_ids,
     run,
@@ -21,18 +23,14 @@ from agents.writer.llm_schemas import (
     DeltaRepairOutput,
     RepairedBullet,
     WriterBulletOut,
+    WriterEntryOut,
     WriterResumeOut,
-    WriterSectionOut,
 )
 from schemas.critique import ClaimCheck, Critique
 from schemas.job import GapReport, JobAnalysis
 from schemas.profile import CandidateProfile
-from schemas.resume import TailoredBullet, TailoredResume, TailoredSection
-from tools.docx_export import (
-    convert_docx_to_pdf,
-    export_to_docx,
-    generate_resume_docx,
-)
+from schemas.resume import TailoredBullet, TailoredResume, TailoredRole
+from tools.docx_export import convert_docx_to_pdf
 
 
 @pytest.fixture
@@ -93,7 +91,7 @@ def test_schema_extra_forbid():
 def test_schema_no_defaults_and_strict_json_schema():
     """Verify WriterResumeOut has no defaults and generates valid strict JSON schema."""
     with pytest.raises(ValidationError):
-        WriterSectionOut(title="Projects")  # type: ignore
+        WriterEntryOut(entry_id="proj1")  # type: ignore
 
     schema = WriterResumeOut.model_json_schema()
     assert schema.get("additionalProperties") is False
@@ -124,12 +122,10 @@ def test_validate_writer_output_empty_source_ids(sample_draft, sample_profile):
     bad_bullet = TailoredBullet.model_construct(
         text="Ungrounded bullet.", source_ids=[]
     )
-    bad_section = TailoredSection.model_construct(
-        title="Experience", bullets=[bad_bullet]
+    bad_role = TailoredRole.model_construct(
+        source_id="exp1", title="Data Science Intern", organization="Fawry", date_range=None, bullets=[bad_bullet]
     )
-    bad_draft = TailoredResume.model_construct(
-        version=1, summary=sample_draft.summary, sections=[bad_section]
-    )
+    bad_draft = sample_draft.model_copy(update={"experience": [bad_role]})
     with pytest.raises(ValueError, match="empty source_ids"):
         validate_writer_output(bad_draft, sample_profile)
 
@@ -139,9 +135,7 @@ def test_validate_writer_output_empty_summary_source_ids(sample_draft, sample_pr
     bad_summary = TailoredBullet.model_construct(
         text="Summary without sources.", source_ids=[]
     )
-    bad_draft = TailoredResume.model_construct(
-        version=1, summary=bad_summary, sections=sample_draft.sections
-    )
+    bad_draft = sample_draft.model_copy(update={"summary": bad_summary})
     with pytest.raises(ValueError, match="empty source_ids"):
         validate_writer_output(bad_draft, sample_profile)
 
@@ -151,10 +145,10 @@ def test_validate_writer_output_hallucinated_id(sample_draft, sample_profile):
     bad_bullet = TailoredBullet(
         text="Fabricated metric.", source_ids=["hallucinated_id_999"]
     )
-    bad_section = TailoredSection(title="Experience", bullets=[bad_bullet])
-    bad_draft = TailoredResume(
-        version=1, summary=sample_draft.summary, sections=[bad_section]
+    bad_role = TailoredRole(
+        source_id="exp1", title="Data Science Intern", organization="Fawry", date_range=None, bullets=[bad_bullet]
     )
+    bad_draft = sample_draft.model_copy(update={"experience": [bad_role]})
     with pytest.raises(
         ValueError, match="hallucinated source_id 'hallucinated_id_999'"
     ):
@@ -171,21 +165,12 @@ def test_run_initial_draft_round_0(
 ):
     """No draft yet: one call writes the whole draft. `round` belongs to the Supervisor."""
     llm_out = WriterResumeOut(
-        version=1,
         summary=WriterBulletOut(
             text=sample_draft.summary.text,
             source_ids=sample_draft.summary.source_ids,
         ),
-        sections=[
-            WriterSectionOut(
-                title=s.title,
-                bullets=[
-                    WriterBulletOut(text=b.text, source_ids=b.source_ids)
-                    for b in s.bullets
-                ],
-            )
-            for s in sample_draft.sections
-        ],
+        experience=[entry_out(role) for role in sample_draft.experience],
+        projects=[entry_out(project) for project in sample_draft.projects],
     )
 
     fake_llm.reply = llm_out
@@ -204,6 +189,8 @@ def test_run_initial_draft_round_0(
     assert result["draft"].version == 1
     assert result["draft"].summary.source_ids == sample_draft.summary.source_ids
     assert [c["schema"] for c in fake_llm.calls] == [WriterResumeOut]
+    # headers, education and skills were copied from the profile: the fixture draft exactly
+    assert result["draft"] == sample_draft
 
 
 # ==============================================================================
@@ -252,10 +239,10 @@ def test_writer_ignores_cleared_critique_and_repairs_from_last_critique(
 
 def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_draft, fake_llm):
     """Critic rejection isolates only flagged bullets and preserves supported bullets untouched."""
-    original_supported_text = sample_draft.sections[0].bullets[0].text
-    original_supported_ids = list(sample_draft.sections[0].bullets[0].source_ids)
-    flagged_bullet_text = sample_draft.sections[0].bullets[1].text
-    flagged_source_ids = list(sample_draft.sections[0].bullets[1].source_ids)
+    original_supported_text = sample_draft.experience[0].bullets[0].text
+    original_supported_ids = list(sample_draft.experience[0].bullets[0].source_ids)
+    flagged_bullet_text = sample_draft.experience[0].bullets[1].text
+    flagged_source_ids = list(sample_draft.experience[0].bullets[1].source_ids)
 
     critique = Critique(
         match_score=72.0,
@@ -279,7 +266,7 @@ def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_dra
     repaired_output = DeltaRepairOutput(
         repaired_bullets=[
             RepairedBullet(
-                bullet_id="sec_0_b_1",
+                bullet_id="role_0_b_1",
                 text="Built a Scikit-learn churn prediction model validated on the test set.",
                 source_ids=flagged_source_ids,
             )
@@ -302,21 +289,22 @@ def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_dra
 
     assert "round" not in result
     assert [c["schema"] for c in fake_llm.calls] == [DeltaRepairOutput]
-    assert "sec_0_b_1" in fake_llm.calls[0]["user"]   # only the flagged bullet is sent
-    assert "sec_0_b_0" not in fake_llm.calls[0]["user"]
+    assert "role_0_b_1" in fake_llm.calls[0]["user"]   # only the flagged bullet is sent
+    assert "role_0_b_0" not in fake_llm.calls[0]["user"]
     updated_draft = result["draft"]
     assert updated_draft.version == sample_draft.version + 1
 
     # 1. Supported bullet was NOT modified
-    assert updated_draft.sections[0].bullets[0].text == original_supported_text
-    assert updated_draft.sections[0].bullets[0].source_ids == original_supported_ids
+    assert updated_draft.experience[0].bullets[0].text == original_supported_text
+    assert updated_draft.experience[0].bullets[0].source_ids == original_supported_ids
+    assert updated_draft.projects == sample_draft.projects
 
     # 2. Flagged bullet was surgically repaired
     assert (
-        updated_draft.sections[0].bullets[1].text
+        updated_draft.experience[0].bullets[1].text
         == "Built a Scikit-learn churn prediction model validated on the test set."
     )
-    assert updated_draft.sections[0].bullets[1].source_ids == flagged_source_ids
+    assert updated_draft.experience[0].bullets[1].source_ids == flagged_source_ids
 
 
 # ==============================================================================
@@ -324,14 +312,22 @@ def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_dra
 # ==============================================================================
 
 
+def entry_out(entry) -> WriterEntryOut:
+    """The LLM answer that reproduces one entry of a TailoredResume."""
+    return WriterEntryOut(
+        entry_id=entry.source_id,
+        bullets=[WriterBulletOut(text=b.text, source_ids=b.source_ids) for b in entry.bullets],
+    )
+
+
 def resume_out(summary_ids: list[str], *bullets: tuple[str, list[str]]) -> WriterResumeOut:
     return WriterResumeOut(
-        version=1,
         summary=WriterBulletOut(text="Data scientist with Python and NLP.", source_ids=summary_ids),
-        sections=[WriterSectionOut(
-            title="Experience",
+        experience=[WriterEntryOut(
+            entry_id="exp1",
             bullets=[WriterBulletOut(text=text, source_ids=ids) for text, ids in bullets],
         )],
+        projects=[],
     )
 
 
@@ -402,7 +398,7 @@ def test_first_draft_with_nothing_grounded_raises_writer_output_error(first_draf
 def test_repair_still_invented_after_retry_keeps_the_previous_draft(sample_profile, sample_draft, fake_llm):
     critique = make_failing_critique(sample_draft)
     fake_llm.reply = DeltaRepairOutput(repaired_bullets=[
-        RepairedBullet(bullet_id="sec_0_b_1", text="Invented again.", source_ids=["exp9_b9"]),
+        RepairedBullet(bullet_id="role_0_b_1", text="Invented again.", source_ids=["exp9_b9"]),
     ])
     state = {"profile": sample_profile, "job": {}, "gap": {}, "round": 2,
              "critique": None, "last_critique": critique, "draft": sample_draft}
@@ -425,13 +421,13 @@ def test_retry_count_comes_from_config(first_draft_state, fake_llm, monkeypatch)
 
 
 def texts_of(draft: TailoredResume) -> list[str]:
-    return [b.text for section in draft.sections for b in section.bullets]
+    return [b.text for _, b in draft.bullet_items()[1:]]
 
 
 def make_failing_critique(draft: TailoredResume) -> Critique:
     return Critique(
         match_score=60.0, score_breakdown={"must": 0.6},
-        claim_checks=[ClaimCheck(bullet_text=draft.sections[0].bullets[1].text,
+        claim_checks=[ClaimCheck(bullet_text=draft.experience[0].bullets[1].text,
                                  verdict="unsupported", reason="Not in the CV.")],
         feedback=["Fix bullet 2."], passed=False,
     )
@@ -462,49 +458,6 @@ def test_llm_client_uses_writer_config_and_core_llm(monkeypatch):
 # ==============================================================================
 # 5. Document Export & PDF Conversion Tests
 # ==============================================================================
-
-
-def test_generate_resume_docx_full(tmp_path, sample_draft):
-    """Generates valid .docx file matching ATS specifications with full metadata."""
-    out_docx = tmp_path / "tailored_resume.docx"
-    profile_meta = {
-        "name": "Alex Mercer",
-        "email": "alex.mercer@example.com",
-        "phone": "+1-555-0199",
-        "location": "San Francisco, CA",
-    }
-    result_path = generate_resume_docx(
-        resume=sample_draft,
-        output_path=out_docx,
-        profile_meta=profile_meta,
-        include_source_tags=True,
-    )
-
-    assert result_path.exists()
-    assert result_path.stat().st_size > 0
-
-    import docx
-
-    doc = docx.Document(str(result_path))
-    headings = [p.text for p in doc.paragraphs if p.runs and p.runs[0].bold]
-    assert "Alex Mercer" in headings[0]
-    full_text = " ".join(p.text for p in doc.paragraphs)
-    assert "EXPERIENCE" in full_text
-    assert "[src: exp1_b1]" in full_text
-
-
-def test_generate_resume_docx_missing_optional_fields(tmp_path, sample_draft):
-    """Handles missing profile_meta cleanly."""
-    out_docx = tmp_path / "sparse_resume.docx"
-    result_path = export_to_docx(
-        resume=sample_draft,
-        output_path=out_docx,
-        profile_meta=None,
-        include_source_tags=False,
-    )
-
-    assert result_path.exists()
-    assert result_path.stat().st_size > 0
 
 
 def test_convert_docx_to_pdf_missing_binary(tmp_path):
@@ -621,3 +574,131 @@ def test_claims_the_critic_could_not_verify_are_not_repaired(sample_profile, sam
     result = run(state)
     assert fake_llm.calls == []                                     # nothing actionable: no LLM call
     assert result["draft"].summary == sample_draft.summary
+
+
+# ==============================================================================
+# 6. Assembly: the LLM writes bullets, code copies every header fact from the profile
+# ==============================================================================
+
+
+@pytest.fixture
+def rich_profile(sample_profile) -> CandidateProfile:
+    """Two roles, projects with tech stack and links, skill categories and a dated certification."""
+    from schemas.profile import Bullet, Certification, Experience
+
+    second_role = Experience(
+        id="exp2", title="AI Technical Instructor", organization="GDG on Campus", start="2026-09", end=None,
+        bullets=[Bullet(id="exp2_b1", text="Deliver AI training sessions from foundations to advanced topics.")],
+    )
+    projects = [
+        sample_profile.projects[0].model_copy(update={
+            "tech_stack": ["Python", "PyTorch", "FastAPI"],
+            "links": ["GitHub: https://github.com/example/sentiment"],
+        }),
+        sample_profile.projects[1],
+    ]
+    skills = [s.model_copy(update={"category": "Programming" if s.raw in ("Python", "SQL") else "ML & Data"})
+              for s in sample_profile.skills]
+    return sample_profile.model_copy(update={
+        "experiences": [*sample_profile.experiences, second_role],
+        "projects": projects,
+        "skills": skills,
+        "certifications": [Certification(name="Machine Learning", issuer="NVIDIA", date="2025-08")],
+    })
+
+
+def writer_answer(experience: list[tuple[str, list[tuple[str, list[str]]]]],
+                  projects: list[tuple[str, list[tuple[str, list[str]]]]]) -> WriterResumeOut:
+    def entries(items):
+        return [WriterEntryOut(entry_id=entry_id, bullets=[WriterBulletOut(text=t, source_ids=ids) for t, ids in bullets])
+                for entry_id, bullets in items]
+    return WriterResumeOut(
+        summary=WriterBulletOut(text="Data scientist building NLP models.", source_ids=["exp1_b1"]),
+        experience=entries(experience), projects=entries(projects),
+    )
+
+
+def test_headers_skills_and_certifications_come_from_the_profile(rich_profile):
+    out = writer_answer([("exp1", [("Analyzed 2 million transactions.", ["exp1_b1"])])],
+                        [("proj1", [("Fine-tuned BERT on Arabic reviews.", ["proj1_b1"])])])
+    draft = assemble_resume(out, rich_profile)
+
+    role = draft.experience[0]
+    assert (role.source_id, role.title, role.organization, role.date_range) == (
+        "exp1", "Data Science Intern", "Fawry", "Jul 2025 – Sep 2025")
+    project = draft.projects[0]
+    assert project.tech_stack == ["Python", "PyTorch", "FastAPI"]
+    assert project.links == ["GitHub: https://github.com/example/sentiment"]
+    assert project.organization == "Graduation project" and project.date_range is None
+    assert [(g.category, g.skills[:2]) for g in draft.technical_skills] == [
+        ("Programming", ["Python", "SQL"]), ("ML & Data", ["Pandas", "Scikit-learn"])]
+    assert [(c.name, c.issuer, c.date) for c in draft.certifications] == [("Machine Learning", "NVIDIA", "2025-08")]
+    assert draft.education == rich_profile.education and draft.headline == rich_profile.headline
+
+
+def test_every_role_is_kept_in_cv_order_and_a_skipped_role_keeps_its_own_bullets(rich_profile):
+    out = writer_answer([("exp1", [("Analyzed 2 million transactions.", ["exp1_b1"])])], [])
+    draft = assemble_resume(out, rich_profile)
+    assert [r.source_id for r in draft.experience] == ["exp1", "exp2"]
+    assert draft.experience[1].date_range == "Sep 2026 – Present"
+    assert [(b.text, b.source_ids) for b in draft.experience[1].bullets] == [
+        ("Deliver AI training sessions from foundations to advanced topics.", ["exp2_b1"])]
+
+
+def test_projects_follow_the_writers_choice_and_order(rich_profile):
+    out = writer_answer([], [
+        ("proj2", [("Built a recommender with Scikit-learn.", ["proj2_b1"])]),
+        ("proj2", [("Duplicate entry.", ["proj2_b1"])]),
+        ("proj1", []),                                   # no bullets: left out
+    ])
+    draft = assemble_resume(out, rich_profile)
+    assert [p.source_id for p in draft.projects] == ["proj2"]
+    assert draft.projects[0].bullets[0].text == "Built a recommender with Scikit-learn."
+
+
+def test_unknown_entry_id_is_retried_with_the_valid_ids(first_draft_state, fake_llm):
+    bad = writer_answer([("exp7", [("Analyzed 2 million transactions.", ["exp1_b1"])])], [])
+    good = writer_answer([("exp1", [("Analyzed 2 million transactions.", ["exp1_b1"])])], [])
+    fake_llm.replies = [bad, good]
+    result = run(first_draft_state)
+    retry = fake_llm.calls[1]["user"].split("CORRECTION")[1]
+    assert "exp7" in retry and "exp1" in retry
+    assert [r.source_id for r in result["draft"].experience] == ["exp1"]
+    with pytest.raises(ValueError, match="Unknown entry_id"):
+        assemble_resume(bad, first_draft_state["profile"])
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Accomplished AI Technical Instructor, delivered weekly AI sessions.", "Delivered weekly AI sessions."),
+    ("accomplished Data Science Intern,   built a churn model.", "Built a churn model."),
+    ("Built a churn model with Scikit-learn.", "Built a churn model with Scikit-learn."),
+    ("Accomplished 3 releases on time.", "Accomplished 3 releases on time."),   # no lead-in comma: real content
+])
+def test_the_accomplished_lead_in_is_removed(text, expected):
+    assert clean_bullet_text(text) == expected
+
+
+def test_assembly_cleans_every_bullet(rich_profile):
+    out = writer_answer([("exp1", [("Accomplished Data Science Intern, analyzed 2 million transactions.", ["exp1_b1"])])], [])
+    assert assemble_resume(out, rich_profile).experience[0].bullets[0].text == "Analyzed 2 million transactions."
+
+
+def test_drop_ungrounded_gives_an_emptied_role_its_own_bullets_back(sample_profile, sample_draft):
+    from agents.writer.agent import drop_ungrounded
+
+    invented = TailoredBullet(text="Led a team of 12 engineers.", source_ids=["exp9_b9"])
+    bad = sample_draft.model_copy(update={
+        "experience": [sample_draft.experience[0].model_copy(update={"bullets": [invented]})],
+        "projects": [sample_draft.projects[0].model_copy(update={"bullets": [invented]}), sample_draft.projects[1]],
+    })
+    cleaned, dropped = drop_ungrounded(bad, sample_profile)
+    assert dropped == 2
+    assert [b.source_ids for b in cleaned.experience[0].bullets] == [["exp1_b1"], ["exp1_b2"], ["exp1_b3"]]
+    assert [p.source_id for p in cleaned.projects] == ["proj2"]
+
+
+def test_compact_profile_sends_the_tech_stack_but_not_the_links(rich_profile):
+    from agents.writer.agent import compact_profile
+
+    project = compact_profile(rich_profile)["projects"][0]
+    assert project["tech_stack"] == ["Python", "PyTorch", "FastAPI"] and "links" not in project

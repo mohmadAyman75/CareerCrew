@@ -1,25 +1,53 @@
 {
   "version": 1,
+  "headline": "Junior Data Scientist",
   "summary": {
     "text": "Computer science graduate who builds machine learning and NLP models with Python, Pandas, SQL and PyTorch.",
     "source_ids": ["exp1_b1", "proj1_b1"]
   },
-  "sections": [
+  "experience": [
     {
-      "title": "Experience",
+      "source_id": "exp1",
+      "title": "Data Science Intern",
+      "organization": "Fawry",
+      "date_range": "Jul 2025 – Sep 2025",
       "bullets": [
-        {"text": "Analyzed 2 million payment transactions with Python, Pandas and SQL at Fawry.", "source_ids": ["exp1_b1"]},
+        {"text": "Analyzed 2 million payment transactions with Python, Pandas and SQL.", "source_ids": ["exp1_b1"]},
         {"text": "Built a Scikit-learn churn model that reached 0.81 F1 on the test set.", "source_ids": ["exp1_b2"]},
         {"text": "Presented weekly findings to the product team with Power BI dashboards.", "source_ids": ["exp1_b3"]}
       ]
-    },
+    }
+  ],
+  "projects": [
     {
-      "title": "Projects",
+      "source_id": "proj1",
+      "title": "Arabic Review Sentiment Classifier",
+      "organization": "Graduation project",
+      "date_range": null,
+      "tech_stack": [],
+      "links": [],
       "bullets": [
         {"text": "Fine-tuned BERT in PyTorch on 40,000 Arabic reviews, reaching 88% accuracy.", "source_ids": ["proj1_b1"]},
-        {"text": "Served the sentiment model as a REST API with FastAPI.", "source_ids": ["proj1_b2"]},
+        {"text": "Served the sentiment model as a REST API with FastAPI.", "source_ids": ["proj1_b2"]}
+      ]
+    },
+    {
+      "source_id": "proj2",
+      "title": "Movie Recommender",
+      "organization": "Personal project",
+      "date_range": null,
+      "tech_stack": [],
+      "links": [],
+      "bullets": [
         {"text": "Built a collaborative filtering recommender with Scikit-learn.", "source_ids": ["proj2_b1"]}
       ]
     }
-  ]
+  ],
+  "education": [
+    {"id": "edu1", "degree": "B.Sc. Computer Science", "institution": "Cairo University", "start": "2021", "end": "2025"}
+  ],
+  "technical_skills": [
+    {"category": null, "skills": ["Python", "SQL", "Pandas", "Scikit-learn", "PyTorch", "BERT", "FastAPI", "Power BI", "Git"]}
+  ],
+  "certifications": []
 }

@@ -5,13 +5,13 @@ import json
 
 from tests.profile.helpers import full_output
 
-from agents.profile.builder import build_candidate_profile
+from agents.profile.builder import build_candidate_profile, skill_names
 from agents.profile.metrics import evaluate, evaluate_dir, flatten_profile, score_profile
 
 
 def profile_dict(**kw) -> dict:
     out = full_output(**kw)
-    return build_candidate_profile(out, [(s, None, None) for s in out.skills], 1.0).model_dump()
+    return build_candidate_profile(out, [(s, None, None) for s in skill_names(out)], 1.0).model_dump()
 
 
 def test_identical_profiles_score_one():

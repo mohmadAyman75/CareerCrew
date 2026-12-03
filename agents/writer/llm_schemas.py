@@ -18,33 +18,36 @@ class WriterBulletOut(StrictBase):
     """A single tailored resume bullet point with deterministic provenance tracking."""
 
     text: str = Field(
-        description="The bullet point text formulated with Google X-Y-Z active framing."
+        description="One impact-first bullet: action verb + what + how + result. Never starts with 'Accomplished'."
     )
     source_ids: list[str] = Field(
         description="List of raw bullet IDs from candidate profile serving as factual basis."
     )
 
 
-class WriterSectionOut(StrictBase):
-    """A section of the tailored resume (e.g., Experience, Projects, Education)."""
+class WriterEntryOut(StrictBase):
+    """The tailored bullets of ONE role or project. Its header (title, dates, tech stack)
+    is copied from the profile by code, so the LLM only names the entry by its id."""
 
-    title: str = Field(
-        description="Section heading, e.g., 'Experience', 'Projects', or 'Education'."
+    entry_id: str = Field(
+        description="The profile id of the role or project, e.g. 'exp1' or 'proj2'."
     )
     bullets: list[WriterBulletOut] = Field(
-        description="Tailored bullet points belonging to this section."
+        description="Tailored bullets for this entry, most relevant to the job first."
     )
 
 
 class WriterResumeOut(StrictBase):
     """Complete tailored resume draft returned by the Groq LLM."""
 
-    version: int = Field(description="Schema or iteration version number.")
     summary: WriterBulletOut = Field(
         description="Tailored executive summary with explicit source_ids grounding."
     )
-    sections: list[WriterSectionOut] = Field(
-        description="List of tailored sections (Experience, Projects, Education, etc.)."
+    experience: list[WriterEntryOut] = Field(
+        description="One item per work-experience role of the profile (every exp id)."
+    )
+    projects: list[WriterEntryOut] = Field(
+        description="The projects most relevant to the job, best first (proj ids)."
     )
 
 
@@ -52,7 +55,7 @@ class RepairedBullet(StrictBase):
     """Repaired bullet returned by the LLM during critic delta-repair loops."""
 
     bullet_id: str = Field(
-        description="Target bullet identifier being repaired (e.g., 'summary' or 'sec_0_b_1')."
+        description="Target bullet identifier being repaired (e.g., 'summary' or 'role_0_b_1')."
     )
     text: str = Field(
         description="Repaired bullet text adhering strictly to source facts and critique."

@@ -7,7 +7,7 @@ import pytest
 from agents.profile import agent as profile_agent
 from agents.profile.agent import ProfileExtractionError, run
 from agents.profile.llm_client import LLMConfigurationError
-from agents.profile.llm_schemas import ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import CertificationOut, ExperienceOut, ProfileExtractionOut, SkillGroupOut
 from schemas.profile import CandidateProfile
 from tests.profile.helpers import (
     JOB1,
@@ -148,10 +148,10 @@ def test_invented_content_is_dropped(fake_llm):
     def invented(system, user, i):
         out = full_output()
         out.experiences[0] = ExperienceOut(
-            title="Backend Engineer", organization="Nile Tech Solutions, Cairo", start="2023-03", end=None,
+            tech_stack=[], links=[], title="Backend Engineer", organization="Nile Tech Solutions, Cairo", start="2023-03", end=None,
             bullets=[*JOB1.bullets, "Led a team of 50 engineers at Google and shipped a Kubernetes platform."],
         )
-        out.skills = [*out.skills, "Kubernetes", "Terraform"]
+        out.skill_groups = [*out.skill_groups, SkillGroupOut(category=None, skills=["Kubernetes", "Terraform"])]
         return out
 
     fake_llm.responder = invented
@@ -169,7 +169,7 @@ def test_invented_title_is_blanked_not_kept(fake_llm):
     def bad_title(system, user, i):
         out = full_output()
         out.experiences[1] = ExperienceOut(
-            title="Chief Technology Officer", organization="Delta Systems, Giza",
+            tech_stack=[], links=[], title="Chief Technology Officer", organization="Delta Systems, Giza",
             start="2021-07", end="2023-02", bullets=list(JOB2.bullets),
         )
         return out
@@ -278,8 +278,17 @@ def test_cv_without_headings_goes_to_the_model_as_unknown(fake_llm):
     def responder(system, user, i):
         seen["user"] = user
         return ProfileExtractionOut(headline="Backend Engineer", summary=None, experiences=[],
-                                    projects=[], education=[], skills=[], certifications=[])
+                                    projects=[], education=[], skill_groups=[], certifications=[])
 
     fake_llm.responder = responder
     run(state(text))
     assert "### SECTION: unknown" in seen["user"]
+
+
+def test_skill_categories_and_certifications_reach_the_profile(fake_llm):
+    fake_llm.responder = by_section
+    profile = run(state())["profile"]
+    categories = {s.raw: s.category for s in profile.skills}
+    assert categories["Python"] == "Languages" and categories["Redis"] == "Tools"
+    assert [c.name for c in profile.certifications] == [
+        "AWS Certified Cloud Practitioner", "Meta Back-End Developer Professional Certificate"]

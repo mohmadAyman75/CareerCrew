@@ -15,7 +15,9 @@ grounding:
   title: 0.80                       # job title, organization, degree, institution
   headline: 0.80
   summary: 0.85
-  certification: 0.85
+  certification: 0.85               # certification name and issuer
+  link: 0.85                        # project link lines ("GitHub: https://...")
+  category: 0.80                    # skill group heading
   skill: 1.0                        # every word of a skill must be in the CV
 
 # parse_confidence = weighted sum. The Supervisor asks the user below min_parse_confidence

@@ -1,20 +1,21 @@
 {% if mode == "initial" %}
 ### INSTRUCTIONS & OUTPUT REQUIREMENTS
-Generate a complete, tailored resume conforming strictly to the `WriterResumeOut` schema:
-1. `version`: Set version to 1.
-2. `summary`: Craft an executive summary highlighting the candidate's strongest aligned achievements. Include non-empty `source_ids`.
-3. `sections`: Group by candidate genuine experiences (Experience, Projects, Education, Skills, etc.) using `title` and `bullets`.
-4. EVERY single bullet MUST carry a non-empty `source_ids` array containing only valid raw bullet IDs from the candidate's profile facts.
-5. Apply Google X-Y-Z active framing without hallucinating or extrapolating metrics or dates not in the profile facts.
+Return a tailored resume conforming strictly to the `WriterResumeOut` schema:
+1. `summary`: a 2-3 sentence executive summary of the candidate's strongest achievements for this job. Non-empty `source_ids`.
+2. `experience`: exactly ONE item for EVERY role in the profile's `experiences`, in any order, with the role's `id` as `entry_id` (e.g. "exp1"). Give each role 2-4 tailored bullets, most job-relevant first.
+3. `projects`: the projects that best fit the target job, best first, with the project's `id` as `entry_id` (e.g. "proj2"), 2-4 bullets each. Leave out a project with nothing relevant to the job.
+4. Write ONLY bullet text: code adds each entry's title, organization, dates, tech stack and links, plus education, skills and certifications.
+5. EVERY bullet MUST carry a non-empty `source_ids` array with only the profile's bullet ids ("exp1_b2", "proj1_b1"), preferably from its own entry.
+6. Never invent metrics or dates that are not in the profile facts.
 
 ### TARGET JOB CONTEXT
-- **Role**: {{ job.title | default("Software Engineer") }} at {{ job.company | default("Target Company") }}
-- **Required Skills**: {{ job.required_skills | default(job.requirements | default([])) | join(", ") }}
-- **Preferred Skills / Keywords**: {{ job.preferred_skills | default(job.keywords | default([])) | join(", ") }}
+- **Role**: {{ job.title | default("the target role") }}
+- **Required Skills**: {{ job.required_skills | default([]) | join(", ") }}
+- **Preferred Skills / Keywords**: {{ job.preferred_skills | default([]) | join(", ") }}
 
 ### CANDIDATE GAP ANALYSIS SUMMARY
-- **Matched Skills / Strengths**: {{ gap.matched | default(gap.matched_strengths | default([])) | join("; ") }}
-- **Missing / Recommendations**: {{ gap.missing | default(gap.recommendations | default([])) | join("; ") }}
+- **Matched Skills / Strengths**: {{ gap.matched | default([]) | join("; ") }}
+- **Missing / Recommendations**: {{ gap.missing | default([]) | join("; ") }}
 
 ### CANDIDATE SOURCE PROFILE (FACTUAL GROUND TRUTH)
 Use ONLY the facts below. Every generated bullet MUST link to one or more of these `id` values:

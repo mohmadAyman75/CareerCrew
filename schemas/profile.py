@@ -3,9 +3,13 @@ profile.py  —  output of the Profile agent (Member 2): the CV as structured da
 
 Every bullet has an ID (for example "exp1_b2"), so the Writer can link
 each new bullet to the original line it came from.
+
+The newer fields (tech_stack, links, category, Certification) have defaults, so a profile
+saved before they existed still loads. This is not an LLM schema (those are in
+agents/profile/llm_schemas.py), so defaults are allowed here.
 """
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from schemas.base import StrictBase
 
@@ -22,6 +26,8 @@ class Experience(StrictBase):
     start: str | None             # "2024-03"
     end: str | None               # None means "present"
     bullets: list[Bullet]
+    tech_stack: list[str] = Field(default_factory=list)   # "Python, Streamlit, DuckDB" line of a project
+    links: list[str] = Field(default_factory=list)        # as written: "GitHub: https://github.com/..."
 
 
 class Education(StrictBase):
@@ -37,6 +43,13 @@ class Skill(StrictBase):
     esco_id: str | None           # None means "not mapped yet"
     label: str | None             # the standard name
     evidence_ids: list[str]       # bullets that prove this skill
+    category: str | None = None   # the CV's group heading, e.g. "Machine Learning & Deep Learning"
+
+
+class Certification(StrictBase):
+    name: str                     # "Machine Learning"
+    issuer: str | None            # "NVIDIA"
+    date: str | None              # "2025-08" or "2025"
 
 
 class CandidateProfile(StrictBase):
@@ -46,5 +59,14 @@ class CandidateProfile(StrictBase):
     projects: list[Experience]
     education: list[Education]
     skills: list[Skill]
-    certifications: list[str]
+    certifications: list[Certification]
     parse_confidence: float = Field(ge=0, le=1)   # 0 = unreadable, 1 = perfect
+
+    @field_validator("certifications", mode="before")
+    @classmethod
+    def plain_strings_are_names(cls, value: object) -> object:
+        """An older profile stored certifications as plain strings: keep them as names."""
+        if isinstance(value, list):
+            return [{"name": item, "issuer": None, "date": None} if isinstance(item, str) else item
+                    for item in value]
+        return value

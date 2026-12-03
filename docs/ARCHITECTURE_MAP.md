@@ -342,9 +342,9 @@ Outputs, failures and fallbacks:
 | 38 | `agents/writer/llm_client.py` | `structured_call` | Writer → core LLM (one model) | Reads `settings.yaml` |
 | 39 | `agents/writer/llm_schemas.py` | `WriterResumeOut`, `DeltaRepairOutput`, `RepairedBullet` | Strict LLM output for draft and repair | — |
 | 40 | `agents/writer/prompts/task.md` | Jinja `mode` = initial / repair, `correction` | The writer's task prompt | — |
-| 41 | `schemas/resume.py` | `TailoredResume`, `TailoredSection`, `TailoredBullet` | The tailored CV (every bullet cites ids) | — |
+| 41 | `schemas/resume.py` | `TailoredResume`, `TailoredRole`, `TailoredProject`, `SkillGroup`, `TailoredBullet` | The tailored CV: bullets grouped by role/project, headers copied from the profile (every bullet cites ids) | — |
 | 42 | `agents/critic/agent.py` | `run`, `extract_profile_facts`, `collect_claims`, `build_prompts`, `format_issues` | Fact-checks every claim, scores the draft | R: `draft`, `profile`, `job`, `gap`, `fit_score`; W: `critique`, `events` |
-| 43 | `tools/match_score.py` | `calculate_match_score`, `has_standard_heading` | Deterministic Match Score, 5 weighted dimensions | Reads `critic.yaml` |
+| 43 | `tools/match_score.py` | `calculate_match_score`, `skill_coverage` | Deterministic Match Score, 5 weighted dimensions | Reads `critic.yaml` |
 | 44 | `agents/critic/llm_client.py` | `structured_call`, `MODEL` | Critic → core LLM (120b, then 20b) | Reads `settings.yaml` |
 | 45 | `agents/critic/llm_schemas.py` | `CriticReviewOut`, `ClaimCheckOut` | Strict LLM output: one verdict per claim | — |
 | 46 | `observability/tracing.py` | `critic_trace` | Optional Langfuse trace (off by default) | Reads `LANGFUSE_*` env |
@@ -355,7 +355,8 @@ Outputs, failures and fallbacks:
 | 51 | `tools/interview/question_bank.py` | `search_question_bank` | Deterministic question plan (fallback) | — |
 | 52 | `tools/interview/scoring.py` | `score_answer`, `calculate_overall_score` | Builds `AnswerScore` | — |
 | 53 | `schemas/interview.py` | `InterviewTurn`, `AnswerScore` | One question, answer, score | — |
-| 54 | `tools/docx_export.py` | `generate_resume_docx`, `convert_docx_to_pdf` | Exports the approved CV (not in the graph yet) | Writes .docx / .pdf |
+| 54 | `tools/docx_export.py` | `generate_resume_docx`, `convert_docx_to_pdf` | Exports the tailored CV in the executive Arial template (called by `scripts/run_session.py`, not by the graph) | Writes .docx / .pdf |
+| 55 | `tools/dates.py` | `format_date`, `format_date_range` | "2025-08" → "Aug 2025", ranges with "Present" | — |
 
 Where to go deeper: `.claude/context/architecture_and_graph.md` (state, routing),
 `.claude/context/agents_contracts.md` (each agent's inputs, outputs, failures),

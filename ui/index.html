@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CareerCrew · Tailored CV & Mock Interview</title>
+  <meta name="description" content="Upload your CV and a job post: get a fact-grounded tailored CV and a mock interview.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231A5276'/%3E%3Ctext x='16' y='21' font-family='Arial' font-weight='700' font-size='13' fill='white' text-anchor='middle'%3ECC%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__inner">
+      <a class="brand" href="/" aria-label="CareerCrew home">
+        <span class="brand__mark" aria-hidden="true">CC</span>
+        <span class="brand__name">CareerCrew</span>
+      </a>
+      <span id="health" class="health" hidden></span>
+    </div>
+  </header>
+
+  <main class="page">
+    <div id="alert" class="alert" role="alert" hidden>
+      <svg class="alert__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4.5a.9.9 0 0 1 .9.9v3.4a.9.9 0 1 1-1.8 0V7.4a.9.9 0 0 1 .9-.9Zm0 6.4a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></svg>
+      <div class="alert__body">
+        <p id="alert-title" class="alert__title"></p>
+        <p id="alert-message" class="alert__message"></p>
+      </div>
+      <div id="alert-actions" class="alert__actions"></div>
+    </div>
+
+    <!-- Step 1: input -->
+    <section id="view-input" class="view" aria-labelledby="input-title">
+      <div class="hero">
+        <p class="eyebrow">CV tailoring · Fit analysis · Mock interview</p>
+        <h1 id="input-title">Tailor your CV to the role, without inventing a word.</h1>
+        <p class="hero__lead">Upload your CV and paste the job description. Every line of the tailored CV is traced back to your original experience.</p>
+      </div>
+
+      <form id="input-form" class="card input-card" novalidate>
+        <div class="input-grid">
+          <div class="field">
+            <div class="field__head">
+              <label class="field__label" for="cv-input">Your CV</label>
+              <span class="field__hint">PDF or DOCX · up to <span id="max-mb">5</span> MB</span>
+            </div>
+            <label id="dropzone" class="dropzone" for="cv-input">
+              <input id="cv-input" class="visually-hidden" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+              <span class="dropzone__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="dropzone__title">Drop your CV here</span>
+              <span class="dropzone__text">or <span class="link">browse files</span></span>
+            </label>
+            <div id="file-chip" class="file-chip" hidden>
+              <span class="file-chip__badge" id="file-ext">PDF</span>
+              <span class="file-chip__meta">
+                <span id="file-name" class="file-chip__name"></span>
+                <span id="file-size" class="file-chip__size"></span>
+              </span>
+              <button type="button" id="file-remove" class="icon-btn" aria-label="Remove file">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field__head">
+              <label class="field__label" for="job-input">Job description</label>
+              <span class="field__hint" id="job-count">0 characters</span>
+            </div>
+            <textarea id="job-input" class="textarea textarea--job" placeholder="Paste the full job post: title, responsibilities and requirements…" spellcheck="true"></textarea>
+          </div>
+        </div>
+
+        <div class="input-card__footer">
+          <p class="privacy">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 4 4.5v4.6c0 3.9 2.6 7.3 6 8.4 3.4-1.1 6-4.5 6-8.4V4.5L10 2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            Your name and contact details stay on this server and are never sent to the AI model.
+          </p>
+          <button id="analyze-btn" type="submit" class="btn btn--primary btn--lg" disabled>
+            <span class="btn__label">Analyze &amp; Tailor CV</span>
+            <svg class="btn__arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m0 0-4-4m4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Step 2: live stage + focused Q&A -->
+    <section id="view-session" class="view" aria-labelledby="session-title" hidden>
+      <div class="card stage-card">
+        <div class="stage-card__head">
+          <div>
+            <p class="eyebrow">Session in progress</p>
+            <h2 id="session-title" class="stage-card__title">Building your tailored CV</h2>
+          </div>
+          <button type="button" id="cancel-btn" class="btn btn--ghost btn--sm">Start over</button>
+        </div>
+        <ol id="stepper" class="stepper" aria-label="Progress"></ol>
+        <div id="activity" class="activity" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="activity-text">Starting the session…</span>
+        </div>
+      </div>
+
+      <div id="question-slot"></div>
+    </section>
+
+    <!-- Step 3: results -->
+    <section id="view-results" class="view" aria-labelledby="results-title" hidden>
+      <div id="results-slot"></div>
+    </section>
+  </main>
+
+  <footer class="footer">CareerCrew · Every tailored line cites your original CV.</footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

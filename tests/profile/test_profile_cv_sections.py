@@ -45,7 +45,8 @@ def test_plan_chunks_keeps_order_markers_and_size_limit():
     assert all(sum(len(p.body) for p in c.parts) <= 500 for c in chunks)
     assert "### SECTION: experience | heading: \"WORK EXPERIENCE\"" in chunks[1].render()
     assert "continued" in chunks[2].render()
-    assert "Languages" not in " ".join(c.raw_text for c in chunks)  # 'other' is never sent
+    assert "Arabic (native)" not in " ".join(c.raw_text for c in chunks)  # 'other' is never sent
+    assert "Languages: Python" in chunks[0].raw_text      # skill category labels are kept
 
 
 def test_oversized_single_line_is_hard_cut_not_lost():

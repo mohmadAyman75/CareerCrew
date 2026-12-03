@@ -14,7 +14,6 @@ from agents.profile.settings import SETTINGS
 from tools.cv_sections import MODELED_KINDS, Section
 
 DEFAULT_MAX_CHARS: int = SETTINGS["chunking"]["max_chars"]
-_SKILL_LABEL_RE = re.compile(r"^[^:\n]{1,30}:\s*", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -44,11 +43,12 @@ class Chunk:
 
     @property
     def raw_text(self) -> str:
-        """Section bodies only (no markers): what coverage is measured against."""
-        return "\n".join(
-            _SKILL_LABEL_RE.sub("", p.body) if p.kind == "skills" else p.body
-            for p in self.parts
-        )
+        """Section bodies only (no markers): what grounding and coverage are measured against.
+
+        Skill category labels ("Languages: Python") stay: the model extracts them as
+        skill_groups[].category, and grounding needs them in this text.
+        """
+        return "\n".join(p.body for p in self.parts)
 
     @property
     def kinds(self) -> list[str]:

@@ -32,7 +32,7 @@ from schemas.critique import NOT_VERIFIED_PREFIX, ClaimCheck, Critique
 from schemas.job import GapReport, JobAnalysis
 from schemas.profile import CandidateProfile
 from schemas.resume import TailoredResume
-from tools.match_score import STANDARD_HEADINGS, calculate_match_score, has_standard_heading
+from tools.match_score import calculate_match_score
 
 AGENT_NAME = "critic"
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -63,6 +63,8 @@ def extract_profile_facts(profile: CandidateProfile) -> dict[str, str]:
     facts: dict[str, str] = {}
     for item in [*profile.experiences, *profile.projects]:
         context = f"{item.title}, {item.organization}{_dates(item.start, item.end)}"
+        if item.tech_stack:   # a project's tech line: "built with Streamlit" is then supported
+            context += f"; tech: {', '.join(item.tech_stack)}"
         facts[item.id] = context
         for bullet in item.bullets:
             facts[bullet.id] = f"{bullet.text} [{context}]"
@@ -78,13 +80,10 @@ def collect_valid_profile_ids(profile: CandidateProfile) -> set[str]:
 
 
 def collect_claims(draft: TailoredResume, facts: dict[str, str] | None = None) -> list[dict[str, Any]]:
-    """One claim per tailored bullet. bullet_id uses the Writer's ids (summary, sec_0_b_1).
-    With facts, each claim also carries the text of its (valid) cited sources."""
-    entries = [("summary", draft.summary)] + [
-        (f"sec_{s}_b_{b}", bullet)
-        for s, section in enumerate(draft.sections)
-        for b, bullet in enumerate(section.bullets)
-    ]
+    """One claim per tailored bullet. bullet_id = the draft's own ids (summary, role_0_b_1,
+    project_1_b_0: TailoredResume.bullet_items). With facts, each claim also carries the
+    text of its (valid) cited sources."""
+    entries = draft.bullet_items()
     claims: list[dict[str, Any]] = []
     for bullet_id, bullet in entries:
         claim: dict[str, Any] = {
@@ -152,18 +151,17 @@ def _numbered_feedback(items: list[tuple[str | None, str]]) -> list[str]:
 
 
 def format_issues(draft: TailoredResume) -> list[str]:
+    """Section headings are fixed by the export template (tools/docx_export.py): not checked here."""
     issues: list[str] = []
-    if not has_standard_heading(draft, STANDARD_HEADINGS | {"summary"}):
-        issues.append("Use recognizable resume headings such as Experience, Projects, Education, or Skills.")
+    bullets = [bullet for _, bullet in draft.bullet_items()]
     if not draft.summary.text.strip():
         issues.append("Add a concise executive summary.")
-    texts = [draft.summary.text, *(b.text for s in draft.sections for b in s.bullets)]
-    if any(re.search(r"\b(i|me|my|mine|we|us|our)\b", text.lower()) for text in texts):
+    if any(re.search(r"\b(i|me|my|mine|we|us|our)\b", b.text.lower()) for b in bullets):
         issues.append("Remove first-person pronouns and use concise action-led wording.")
-    if any(not b.source_ids for s in draft.sections for b in s.bullets):
+    if any(not b.source_ids for b in bullets):
         issues.append("Every resume bullet must retain at least one valid source ID.")
-    if not draft.sections:
-        issues.append("Add at least one structured resume section.")
+    if not draft.experience and not draft.projects:
+        issues.append("Add at least one role or project with tailored bullets.")
     return issues
 
 

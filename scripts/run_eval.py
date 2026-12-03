@@ -97,7 +97,9 @@ def critic_reviewer(case: dict) -> str:
             # which the Critic's code check rejects like a missing source.
             source_ids=["exp1_b1"] if case["source_ids"] else ["no_source"],
         ),
-        sections=[],
+        headline=None,
+        experience=[],
+        projects=[],
     )
     result = run({
         "session_id": "eval-" + case["id"],

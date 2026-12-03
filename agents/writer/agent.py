@@ -1,20 +1,29 @@
-"""Resume Writer Agent implementation for the CareerCrew multi-agent platform."""
+"""Resume Writer Agent implementation for the CareerCrew multi-agent platform.
+
+The LLM writes only bullet text and picks which projects to show (WriterResumeOut).
+assemble_resume() builds the TailoredResume by code: every role of the profile in CV order,
+the chosen projects in the LLM's order, and every header fact (title, organization, dates,
+tech stack, links), education, skill groups and certifications copied from the profile.
+"""
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
 
 from agents.writer.llm_client import structured_call
-from agents.writer.llm_schemas import DeltaRepairOutput, WriterResumeOut
+from agents.writer.llm_schemas import DeltaRepairOutput, WriterEntryOut, WriterResumeOut
 from config import load_yaml
 from core.events import make_event as event
 from graph.state import GraphState
 from schemas.critique import NOT_VERIFIED_PREFIX
-from schemas.resume import TailoredBullet, TailoredResume, TailoredSection
+from schemas.profile import Certification, Education
+from schemas.resume import SkillGroup, TailoredBullet, TailoredProject, TailoredResume, TailoredRole
+from tools.dates import format_date_range
 
 AGENT_NAME = "writer"
 # Extra LLM attempts after a draft fails validate_writer_output (configs/writer.yaml)
@@ -67,6 +76,7 @@ def compact_profile(profile: Any) -> dict[str, Any]:
             "title": item.get("title"),
             "organization": item.get("organization"),
             "dates": _dates(item),
+            "tech_stack": item.get("tech_stack") or [],
             "bullets": [{"id": b["id"], "text": b["text"]} for b in item.get("bullets") or []],
         })
 
@@ -81,7 +91,7 @@ def compact_profile(profile: Any) -> dict[str, Any]:
             for e in data.get("education") or []
         ],
         "skills": [s.get("label") or s.get("raw") for s in data.get("skills") or []],
-        "certifications": data.get("certifications") or [],
+        "certifications": [c.get("name") if isinstance(c, dict) else c for c in data.get("certifications") or []],
     })
 
 
@@ -152,24 +162,20 @@ def validate_writer_output(draft: TailoredResume, profile: Any) -> None:
             )
             raise ValueError(msg)
 
-    for section in draft.sections:
-        if not section.bullets:
-            continue
-        for b_idx, bullet in enumerate(section.bullets):
-            if not bullet.source_ids or len(bullet.source_ids) == 0:
+    for bullet_id, bullet in draft.bullet_items()[1:]:
+        if not bullet.source_ids:
+            msg = (
+                f"Deterministic Verification Failed: bullet {bullet_id} has empty source_ids: "
+                f"'{bullet.text}'"
+            )
+            raise ValueError(msg)
+        for src_id in bullet.source_ids:
+            if valid_ids and src_id not in valid_ids:
                 msg = (
-                    f"Deterministic Verification Failed: Section '{section.title}' "
-                    f"bullet {b_idx} has empty source_ids: '{bullet.text}'"
+                    f"Deterministic Verification Failed: bullet {bullet_id} references "
+                    f"hallucinated source_id '{src_id}' not found in candidate profile."
                 )
                 raise ValueError(msg)
-            for src_id in bullet.source_ids:
-                if valid_ids and src_id not in valid_ids:
-                    msg = (
-                        f"Deterministic Verification Failed: Section '{section.title}' "
-                        f"bullet {b_idx} references hallucinated source_id '{src_id}' "
-                        f"not found in candidate profile."
-                    )
-                    raise ValueError(msg)
 
 
 # Backwards compatibility alias
@@ -177,7 +183,7 @@ validate_draft = validate_writer_output
 
 
 def _all_bullets(draft: TailoredResume) -> list[TailoredBullet]:
-    return [draft.summary, *(b for section in draft.sections for b in section.bullets)]
+    return [bullet for _, bullet in draft.bullet_items()]
 
 
 def find_invalid_source_ids(draft: TailoredResume, profile: Any) -> list[str]:
@@ -209,35 +215,152 @@ def build_correction(problem: str, invalid_ids: list[str], profile: Any) -> str:
 def drop_ungrounded(
     draft: TailoredResume, profile: Any
 ) -> tuple[TailoredResume | None, int]:
-    """Last-resort cleanup of a first draft: remove the invalid ids, drop each bullet left
-    without an id, drop empty sections. Only removes, never invents.
+    """Last-resort cleanup of a first draft: remove the invalid ids and drop each bullet left
+    without an id. Never invents: a role left with no bullet gets its ORIGINAL profile bullets
+    back (verbatim, citing themselves); an empty project is dropped.
 
     Returns (draft, dropped_bullets), or (None, dropped_bullets) when the summary has no valid
-    id left or no bullet survives.
+    id left or no role and no project is left.
     """
     valid_ids = set(extract_profile_facts(profile))
+    entries = _profile_entries(profile)
 
     def keep(bullet: TailoredBullet) -> TailoredBullet | None:
         ids = [src_id for src_id in bullet.source_ids if src_id in valid_ids]
         return TailoredBullet(text=bullet.text, source_ids=ids) if ids else None
 
     dropped = 0
-    sections: list[TailoredSection] = []
-    for section in draft.sections:
-        kept: list[TailoredBullet] = []
-        for bullet in section.bullets:
-            grounded = keep(bullet)
-            if grounded is None:
-                dropped += 1
-            else:
-                kept.append(grounded)
-        if kept:
-            sections.append(section.model_copy(update={"bullets": kept}))
+
+    def kept_bullets(bullets: list[TailoredBullet]) -> list[TailoredBullet]:
+        nonlocal dropped
+        result = [b for b in map(keep, bullets) if b is not None]
+        dropped += len(bullets) - len(result)
+        return result
+
+    roles = []
+    for role in draft.experience:
+        bullets = kept_bullets(role.bullets) or _original_bullets(entries.get(role.source_id, {}))
+        roles.append(role.model_copy(update={"bullets": bullets}))
+    projects = []
+    for project in draft.projects:
+        bullets = kept_bullets(project.bullets)
+        if bullets:
+            projects.append(project.model_copy(update={"bullets": bullets}))
 
     summary = keep(draft.summary)
-    if summary is None or not sections:
+    if summary is None or not (roles or projects):
         return None, dropped
-    return TailoredResume(version=draft.version, summary=summary, sections=sections), dropped
+    return draft.model_copy(update={"summary": summary, "experience": roles, "projects": projects}), dropped
+
+
+# ---------------- Building the draft from the LLM's bullets ----------------
+
+_ACCOMPLISHED_RE = re.compile(r"^\s*accomplished\s+[^,.;:]{0,120},\s*", re.IGNORECASE)
+
+
+def clean_bullet_text(text: str) -> str:
+    """Tidy one LLM bullet: collapse whitespace and drop a template lead-in such as
+    "Accomplished AI Technical Instructor, " (the X-Y-Z template words, not content)."""
+    text = " ".join(text.split())
+    stripped = _ACCOMPLISHED_RE.sub("", text)
+    if stripped and stripped != text:
+        return stripped[0].upper() + stripped[1:]
+    return text
+
+
+def _profile_entries(profile: Any) -> dict[str, dict[str, Any]]:
+    """Profile experience and project entries by id ("exp1", "proj2")."""
+    data = _to_dict(profile)
+    return {e["id"]: e for e in [*(data.get("experiences") or []), *(data.get("projects") or [])] if e.get("id")}
+
+
+def _original_bullets(entry: dict[str, Any]) -> list[TailoredBullet]:
+    """An entry's own CV bullets, verbatim, each citing itself."""
+    return [TailoredBullet(text=b["text"], source_ids=[b["id"]]) for b in entry.get("bullets") or []]
+
+
+def _tailored_bullets(entry: WriterEntryOut) -> list[TailoredBullet]:
+    """The LLM's bullets for one entry (empty text skipped). Empty source_ids raise ValueError."""
+    return [
+        TailoredBullet(text=clean_bullet_text(b.text), source_ids=list(b.source_ids))
+        for b in entry.bullets if b.text.strip()
+    ]
+
+
+def _skill_groups(data: dict[str, Any]) -> list[SkillGroup]:
+    """The profile's skills grouped by their CV category, in CV order."""
+    groups: dict[str | None, list[str]] = {}
+    for skill in data.get("skills") or []:
+        groups.setdefault(skill.get("category"), []).append(skill.get("raw") or skill.get("label"))
+    return [SkillGroup(category=category, skills=names) for category, names in groups.items() if names]
+
+
+def _certifications(data: dict[str, Any]) -> list[Certification]:
+    return [
+        Certification(name=c, issuer=None, date=None) if isinstance(c, str) else Certification(**c)
+        for c in data.get("certifications") or []
+    ]
+
+
+def assemble_resume(out: WriterResumeOut, profile: Any, version: int = 1) -> TailoredResume:
+    """Build the TailoredResume: the LLM's bullets under headers copied from the profile.
+
+    Every profile role is kept, in CV order (a role the LLM skipped keeps its original bullets).
+    Projects follow the LLM's order and choice. An entry_id that is not in the profile raises
+    ValueError, so run() asks the LLM again with a correction.
+    """
+    data = _to_dict(profile)
+    roles = data.get("experiences") or []
+    projects = {p["id"]: p for p in data.get("projects") or []}
+    role_ids = [r["id"] for r in roles]
+
+    unknown = [e.entry_id for e in out.experience if e.entry_id not in role_ids]
+    unknown += [p.entry_id for p in out.projects if p.entry_id not in projects]
+    if unknown:
+        raise ValueError(
+            f"Unknown entry_id(s): {', '.join(unknown)}. experience uses only the role ids "
+            f"({', '.join(role_ids) or 'none'}), projects only the project ids "
+            f"({', '.join(projects) or 'none'})."
+        )
+
+    written: dict[str, list[TailoredBullet]] = {}
+    for entry in out.experience:
+        written.setdefault(entry.entry_id, []).extend(_tailored_bullets(entry))
+    experience = [
+        TailoredRole(
+            source_id=role["id"], title=role.get("title") or "", organization=role.get("organization") or "",
+            date_range=format_date_range(role.get("start"), role.get("end")),
+            bullets=written.get(role["id"]) or _original_bullets(role),
+        )
+        for role in roles
+    ]
+
+    chosen: list[TailoredProject] = []
+    for entry in out.projects:
+        if any(p.source_id == entry.entry_id for p in chosen):
+            continue
+        bullets = _tailored_bullets(entry)
+        if not bullets:
+            continue
+        project = projects[entry.entry_id]
+        chosen.append(TailoredProject(
+            source_id=project["id"], title=project.get("title") or "",
+            organization=project.get("organization") or None,
+            date_range=format_date_range(project.get("start"), project.get("end")),
+            tech_stack=list(project.get("tech_stack") or []), links=list(project.get("links") or []),
+            bullets=bullets,
+        ))
+
+    return TailoredResume(
+        version=version,
+        headline=data.get("headline"),
+        summary=TailoredBullet(text=clean_bullet_text(out.summary.text), source_ids=list(out.summary.source_ids)),
+        experience=experience,
+        projects=chosen,
+        education=[Education(**e) for e in data.get("education") or []],
+        technical_skills=_skill_groups(data),
+        certifications=_certifications(data),
+    )
 
 
 class ResumeWriterAgent:
@@ -251,29 +374,9 @@ class ResumeWriterAgent:
         self.system_template = _jinja_env.get_template("system.md")
         self.task_template = _jinja_env.get_template("task.md")
 
-    def _to_resume_model(
-        self, draft_data: TailoredResume | WriterResumeOut | dict[str, Any]
-    ) -> TailoredResume:
+    def _to_resume_model(self, draft_data: TailoredResume | dict[str, Any]) -> TailoredResume:
         if isinstance(draft_data, TailoredResume):
             return draft_data
-        if isinstance(draft_data, WriterResumeOut):
-            return TailoredResume(
-                version=draft_data.version,
-                summary=TailoredBullet(
-                    text=draft_data.summary.text,
-                    source_ids=list(draft_data.summary.source_ids),
-                ),
-                sections=[
-                    TailoredSection(
-                        title=sec.title,
-                        bullets=[
-                            TailoredBullet(text=b.text, source_ids=list(b.source_ids))
-                            for b in sec.bullets
-                        ],
-                    )
-                    for sec in draft_data.sections
-                ],
-            )
         return TailoredResume.model_validate(draft_data)
 
     def generate_initial_draft(
@@ -303,26 +406,13 @@ class ResumeWriterAgent:
 
         # Prompt Caching: Static system instructions first, dynamic data last
         result = structured_call(WriterResumeOut, system_content, task_content)
-        draft = self._to_resume_model(result)
-        return draft.model_copy(update={"version": 1})
+        if isinstance(result, dict):
+            result = WriterResumeOut.model_validate(result)
+        return assemble_resume(result, profile, version=1)
 
-    def _index_draft_bullets(
-        self, draft: TailoredResume
-    ) -> tuple[dict[str, TailoredBullet], dict[str, tuple[int | None, int]]]:
-        """Map bullet identifiers to draft bullet instances and their positional coordinates."""
-        bullet_map: dict[str, TailoredBullet] = {}
-        pos_map: dict[str, tuple[int | None, int]] = {}
-
-        bullet_map["summary"] = draft.summary
-        pos_map["summary"] = (None, 0)
-
-        for s_idx, section in enumerate(draft.sections):
-            for b_idx, bullet in enumerate(section.bullets):
-                b_id = f"sec_{s_idx}_b_{b_idx}"
-                bullet_map[b_id] = bullet
-                pos_map[b_id] = (s_idx, b_idx)
-
-        return bullet_map, pos_map
+    def _index_draft_bullets(self, draft: TailoredResume) -> dict[str, TailoredBullet]:
+        """Draft bullet id ("summary", "role_0_b_1", "project_1_b_0") -> bullet."""
+        return dict(draft.bullet_items())
 
     def delta_repair(
         self,
@@ -347,7 +437,7 @@ class ResumeWriterAgent:
             return draft
 
         profile_facts = extract_profile_facts(profile)
-        bullet_map, _ = self._index_draft_bullets(draft)
+        bullet_map = self._index_draft_bullets(draft)
 
         claim_checks = getattr(critique, "claim_checks", None)
         if claim_checks is None and isinstance(critique, dict):
@@ -389,22 +479,6 @@ class ResumeWriterAgent:
                 if b_id and b_id in bullet_map:
                     target_bullet = bullet_map[b_id]
                 else:
-                    s_idx = (
-                        getattr(chk, "section_idx", None)
-                        if hasattr(chk, "section_idx")
-                        else (chk.get("section_idx") if isinstance(chk, dict) else None)
-                    )
-                    b_idx = (
-                        getattr(chk, "bullet_idx", None)
-                        if hasattr(chk, "bullet_idx")
-                        else (chk.get("bullet_idx") if isinstance(chk, dict) else None)
-                    )
-                    if s_idx is not None and b_idx is not None:
-                        pos_id = f"sec_{s_idx}_b_{b_idx}"
-                        if pos_id in bullet_map:
-                            b_id = pos_id
-                            target_bullet = bullet_map[pos_id]
-
                     if not target_bullet:
                         chk_text = ""
                         if hasattr(chk, "bullet_text"):
@@ -474,32 +548,13 @@ class ResumeWriterAgent:
         # Prompt Caching: Static system instructions first, dynamic data last
         repair_output = structured_call(DeltaRepairOutput, system_content, task_content)
 
-        repaired_map = {rb.bullet_id: rb for rb in repair_output.repaired_bullets}
-
-        new_summary = draft.summary
-        if "summary" in repaired_map:
-            rep = repaired_map["summary"]
-            new_summary = TailoredBullet(text=rep.text, source_ids=rep.source_ids)
-
-        new_sections: list[TailoredSection] = []
-        for s_idx, section in enumerate(draft.sections):
-            new_bullets: list[TailoredBullet] = []
-            for b_idx, orig_bullet in enumerate(section.bullets):
-                b_id = f"sec_{s_idx}_b_{b_idx}"
-                if b_id in repaired_map:
-                    rep = repaired_map[b_id]
-                    new_bullets.append(
-                        TailoredBullet(text=rep.text, source_ids=rep.source_ids)
-                    )
-                else:
-                    new_bullets.append(orig_bullet)
-            new_sections.append(section.model_copy(update={"bullets": new_bullets}))
-
-        return TailoredResume(
-            version=draft.version + 1,
-            summary=new_summary,
-            sections=new_sections,
-        )
+        repaired = {
+            rb.bullet_id: TailoredBullet(text=clean_bullet_text(rb.text), source_ids=rb.source_ids)
+            for rb in repair_output.repaired_bullets
+            if rb.bullet_id in bullet_map
+        }
+        new_draft = draft.replace_bullets(repaired)
+        return new_draft.model_copy(update={"version": draft.version + 1})
 
 
 def run(state: GraphState) -> dict[str, Any]:

@@ -15,8 +15,8 @@ from agents.writer.llm_schemas import (
     DeltaRepairOutput,
     RepairedBullet,
     WriterBulletOut,
+    WriterEntryOut,
     WriterResumeOut,
-    WriterSectionOut,
 )
 from graph.builder import build_graph
 from graph.session import answer_question, get_session_state, start_session
@@ -48,18 +48,19 @@ class WriterLLM:
         self.calls.append({"schema": schema, "user": user})
         if schema is WriterResumeOut:
             return WriterResumeOut(
-                version=1,
                 summary=bullet("Backend engineer who builds Python APIs with FastAPI and Django.",
                                "exp1_b1", "exp2_b1"),
-                sections=[
-                    WriterSectionOut(title="Experience", bullets=[
+                experience=[
+                    WriterEntryOut(entry_id="exp1", bullets=[
                         bullet("Built FastAPI services handling 2 million requests per day "
                                "with PostgreSQL and Redis.", "exp1_b1"),
                         bullet("Reduced average API latency from 420 ms to 180 ms by adding "
                                "Redis caching.", "exp1_b2"),
                         bullet(UNSUPPORTED, "exp1_b3"),
                     ]),
-                    WriterSectionOut(title="Projects", bullets=[
+                ],
+                projects=[
+                    WriterEntryOut(entry_id="proj1", bullets=[
                         bullet("Python bot that scrapes public job feeds and sends daily email "
                                "digests to 300 subscribers.", "proj1_b1"),
                     ]),
@@ -67,7 +68,7 @@ class WriterLLM:
             )
         if schema is DeltaRepairOutput:
             return DeltaRepairOutput(repaired_bullets=[
-                RepairedBullet(bullet_id="sec_0_b_2", text=REPAIRED, source_ids=["exp1_b3"]),
+                RepairedBullet(bullet_id="role_0_b_2", text=REPAIRED, source_ids=["exp1_b3"]),
             ])
         raise AssertionError(f"unexpected schema {schema}")
 
@@ -100,7 +101,7 @@ def agents_that_ran(graph, session_id: str) -> list[str]:
 
 
 def texts(draft) -> list[str]:
-    return [b.text for section in draft.sections for b in section.bullets]
+    return [b.text for _, b in draft.bullet_items()[1:]]
 
 
 def test_happy_path_with_real_agents_runs_to_the_end(writer_llm):
@@ -138,7 +139,7 @@ def test_critic_rejects_once_then_the_writer_repairs_the_draft(writer_llm):
 
     # Round 2 was a delta repair: only the flagged bullet was sent and replaced
     assert writer_llm.schemas() == ["WriterResumeOut", "DeltaRepairOutput"]
-    assert "sec_0_b_2" in writer_llm.calls[1]["user"]
+    assert "role_0_b_2" in writer_llm.calls[1]["user"]
     draft = state["draft"]
     assert draft.version == 2
     assert UNSUPPORTED not in texts(draft)
@@ -161,9 +162,9 @@ def test_critic_rejects_always_stops_at_the_round_limit(writer_llm):
 def test_writer_that_keeps_inventing_an_id_does_not_crash_the_session(writer_llm, monkeypatch):
     """Both attempts cite an id the profile does not have: the bullet is dropped, the session goes on."""
     good = writer_llm(WriterResumeOut, "", "")
-    invented = good.model_copy(update={"sections": [
-        *good.sections,
-        WriterSectionOut(title="Leadership", bullets=[bullet("Led a team of 12 engineers.", "exp9_b9")]),
+    role = good.experience[0]
+    invented = good.model_copy(update={"experience": [
+        role.model_copy(update={"bullets": [*role.bullets, bullet("Led a team of 12 engineers.", "exp9_b9")]}),
     ]})
     calls = []
     monkeypatch.setattr("agents.writer.agent.structured_call",

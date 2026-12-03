@@ -55,11 +55,22 @@ def show_result(result: dict) -> None:
         print(f"  {exp.id:<6} {exp.title} @ {exp.organization}  [{exp.start} -> {exp.end}]  bullets={len(exp.bullets)}")
     for proj in profile.projects:
         print(f"  {proj.id:<6} PROJECT {proj.title} ({proj.organization or '-'})  bullets={len(proj.bullets)}")
+        if proj.tech_stack:
+            print(f"         tech : {', '.join(proj.tech_stack)}")
+        for link in proj.links:
+            print(f"         link : {link}")
     for edu in profile.education:
         print(f"  {edu.id:<6} {edu.degree} @ {edu.institution}  [{edu.start} -> {edu.end}]")
     mapped = sum(1 for s in profile.skills if s.esco_id)
-    print(f"skills         : {len(profile.skills)} ({mapped} mapped): {[s.raw for s in profile.skills][:12]}")
-    print(f"certifications : {profile.certifications}")
+    print(f"skills         : {len(profile.skills)} ({mapped} mapped)")
+    groups: dict[str, list[str]] = {}
+    for skill in profile.skills:
+        groups.setdefault(skill.category or "(no category)", []).append(skill.raw)
+    for category, names in groups.items():
+        print(f"  {category}: {', '.join(names)}")
+    print("certifications :")
+    for cert in profile.certifications:
+        print(f"  {cert.name} | {cert.issuer or '-'} | {cert.date or '-'}")
     print(f"parse_confidence: {profile.parse_confidence}")
 
 

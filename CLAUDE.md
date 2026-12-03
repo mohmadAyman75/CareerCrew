@@ -14,7 +14,8 @@ agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 
   Read via `config.py` (`load_yaml`, `load_settings`, `model_settings`). Each value lives in one file only
 - `tests/` (+ `tests/profile/`, `tests/fixtures/*.json`, `tests/fakes.py` = offline agent stand-ins), `scripts/` (CLI runners)
 - `data/samples/`: synthetic only. `data/private/`: real CVs, git-ignored
-- `api/`, `ui/`, `evaluation/`: empty placeholders
+- `api/`: FastAPI app (`main.py` routes, `sessions.py` background runs, `views.py` session JSON); serves `ui/` (zero-build
+  HTML/CSS/JS) at `/`. `evaluation/`: empty placeholder
 - `PROJECT_FULL_DOCUMENTATION.txt`: stale source dump made by `generate_docs.py`. **Never read it**; read the code
 
 ## Hard rules
@@ -40,12 +41,14 @@ agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 
 
 ## Commands (run from repo root)
 ```bash
-venv/Scripts/python.exe -m pytest -q                                    # all tests (372 passing)
+venv/Scripts/python.exe -m pytest -q                                    # all tests (459 passing)
 venv/Scripts/python.exe -m pytest -q tests/profile                      # one agent: also tests/test_job_intel.py, tests/test_writer.py,
                                                                         #   tests/test_critic.py, tests/test_interview_agent.py tests/test_interview_graph.py
 venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py           # full sessions, all five agents real, LLM stubbed
 venv/Scripts/python.exe -m pytest -q tests/test_router.py tests/test_phase.py tests/test_checks.py tests/test_actions.py
 venv/Scripts/python.exe -m scripts.run_session                          # full session, real agents (Groq); --interactive
+                                                                        #   saves the tailored CV to data/private/output/ (.docx/.pdf)
+venv/Scripts/python.exe -m uvicorn api.main:app --port 8000            # web app: UI at http://127.0.0.1:8000/, API at /api
 venv/Scripts/python.exe -m scripts.run_profile --fake                   # or --parse-only --show-text (no LLM)
 venv/Scripts/python.exe -m scripts.run_eval                             # Critic eval, 40 cases (--mode critic = real Groq)
 venv/Scripts/python.exe -m scripts.explain_fit                          # why a CV got its fit score (--from-cache: no LLM)
@@ -62,18 +65,18 @@ venv/Scripts/python.exe -m scripts.explain_fit                          # why a 
 | Before writing a new helper (check it doesn't exist yet) | `.claude/context/core_and_tools.md` |
 | Write tests for an agent | `agents_contracts.md` (patch targets) + Test conventions above |
 | Deep detail on one agent (pipeline, design notes) | `agents/<name>/README.md` |
+| Web app: endpoints, session view, background runs, UI state machine | `.claude/context/api_and_ui.md` |
 
 ## Open issues (details in `agents_contracts.md` → Writer / Profile)
-- Uncaught by the graph, the API must catch them: Profile `ProfileExtractionError`/`LLMConfigurationError` (every LLM call
-  failed), Writer `WriterOutputError` (no grounded first draft after the retry), Job Intel `LLMUnavailableError`.
-  Any Groq/network error also propagates
+- Uncaught by the graph (the web API catches them in `api/sessions.py`, `status: "error"`; scripts exit): Profile
+  `ProfileExtractionError`/`LLMConfigurationError`, Writer `WriterOutputError`, Job Intel `LLMUnavailableError`, any Groq error.
+  Web sessions live in memory: a server restart loses them (SQLite checkpointer not written yet)
 - Free tier = 8,000 tokens/min per model, counted as prompt + `max_completion_tokens` (Critic ~3,900 + 3,500). Critic call
   (~6,500 used) is over the 6,000 budget; Job Intel output varies run to run. The ESCO part of `tools/skill_normalizer.py`
   and the O*NET implied-skill search are not written yet, so `esco_id` is always null
 - fit_check fills `gap.partial`, but the Writer prompt shows only `matched`/`missing` (Writer owner to decide)
 - Critic: Match Score weights are provisional (team approval); a draft rejected only for a low score loops unchanged to `max_rounds`.
   Live Groq eval (`run_eval --mode critic`) and Langfuse tracing not verified yet
-- `scripts.run_session` strips the CV contact block; the future API must also call `agents.profile.tools.strip_contact`
 
 ## Maintenance rule
 - A change to schemas, GraphState, routing/phases, configs, `core/`/`tools/` APIs, or an agent's contract updates the

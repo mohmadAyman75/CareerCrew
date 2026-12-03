@@ -195,12 +195,14 @@ def test_invalid_weights(profile, job, gap, draft):
 def test_format_validation(profile, job, gap, draft):
     issues = critic.format_issues(draft)
     assert isinstance(issues, list)
-    bad = TailoredResume.model_construct(
-        version=1,
-        summary=draft.summary.model_copy(update={"text": "I did everything"}),
-        sections=[],
-    )
-    assert critic.format_issues(bad)
+    assert issues == []
+    bad = draft.model_copy(update={
+        "summary": draft.summary.model_copy(update={"text": "I did everything"}),
+        "experience": [], "projects": [],
+    })
+    issues = critic.format_issues(bad)
+    assert any("pronouns" in issue for issue in issues)
+    assert any("role or project" in issue for issue in issues)
 
 
 def test_adversarial_dataset_has_40_labeled_cases():
@@ -235,8 +237,8 @@ def test_llm_client_uses_critic_config_and_core_llm(monkeypatch):
 
 def test_claims_use_the_writers_bullet_ids(draft):
     ids = [claim["bullet_id"] for claim in critic.collect_claims(draft)]
-    assert ids[:3] == ["summary", "sec_0_b_0", "sec_0_b_1"]
-    assert ids[-1] == "sec_1_b_2"
+    assert ids[:3] == ["summary", "role_0_b_0", "role_0_b_1"]
+    assert ids[-1] == "project_1_b_0"
 
 
 def test_parent_ids_are_valid_like_in_the_writer(profile):
@@ -249,8 +251,8 @@ def test_parent_ids_are_valid_like_in_the_writer(profile):
 def test_dates_from_the_cited_role_are_not_invented_numbers(profile, job, gap, draft):
     """exp1 ran 2025-07 to 2025-09: "in 2025" is backed by the role the bullet cites."""
     dated = draft.model_copy(deep=True)
-    first = dated.sections[0].bullets[0]
-    dated.sections[0].bullets[0] = first.model_copy(update={"text": first.text.replace("at Fawry", "at Fawry in 2025")})
+    first = dated.experience[0].bullets[0]
+    dated.experience[0].bullets[0] = first.model_copy(update={"text": first.text.rstrip(".") + " at Fawry in 2025."})
     with patch("agents.critic.agent.structured_call", return_value=review_checks(dated)):
         result = critic.run(state(profile, job, gap, dated))
     assert all(check.verdict == "supported" for check in result["critique"].claim_checks)
@@ -324,23 +326,20 @@ def test_writer_repairs_exactly_the_bullet_the_critic_flagged(profile, job, gap,
     def fake_writer(schema, system, user):
         sent["user"] = user
         return DeltaRepairOutput(repaired_bullets=[
-            RepairedBullet(bullet_id="sec_0_b_1", text="Built a Scikit-learn churn model.", source_ids=["exp1_b2"]),
+            RepairedBullet(bullet_id="role_0_b_1", text="Built a Scikit-learn churn model.", source_ids=["exp1_b2"]),
         ])
     monkeypatch.setattr("agents.writer.agent.structured_call", fake_writer)
     result = writer.run({"profile": profile, "job": job, "gap": gap, "draft": draft, "last_critique": critique})
-    assert "sec_0_b_1" in sent["user"]
+    assert "role_0_b_1" in sent["user"]
     assert result["draft"].version == 2
-    assert result["draft"].sections[0].bullets[1].text == "Built a Scikit-learn churn model."
+    assert result["draft"].experience[0].bullets[1].text == "Built a Scikit-learn churn model."
 
 
-def test_standard_heading_matches_words_inside_titles(draft):
-    from tools.match_score import has_standard_heading
-
-    renamed = draft.model_copy(update={"sections": [
-        s.model_copy(update={"title": "Professional Experience"}) for s in draft.sections
-    ]})
-    assert has_standard_heading(renamed)
-    assert not critic.format_issues(renamed)
+def test_project_tech_stack_counts_as_evidence(profile):
+    """A project's tech line backs a claim such as "built with Streamlit"."""
+    projects = [profile.projects[0].model_copy(update={"tech_stack": ["Python", "Streamlit"]}), *profile.projects[1:]]
+    facts = critic.extract_profile_facts(profile.model_copy(update={"projects": projects}))
+    assert "tech: Python, Streamlit" in facts["proj1"] and "Streamlit" in facts["proj1_b1"]
 
 
 def test_tracing_is_a_no_op_when_disabled(monkeypatch):

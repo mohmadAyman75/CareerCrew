@@ -201,7 +201,7 @@ def test_read_prompt(tmp_path):
 def test_settings_has_every_section_and_every_agent_model():
     from config import load_settings, model_ids, model_settings
 
-    assert set(load_settings("run")) == {"cv_path", "job_path", "interactive_interview"}
+    assert set(load_settings("run")) == {"cv_path", "job_path", "interactive_interview", "output_dir", "export_pdf"}
     assert set(load_settings("session")) == {"max_rounds", "min_fit_score", "min_parse_confidence", "critic_pass_threshold"}
     roles = [model_settings(a) for a in ("profile", "job_intel", "writer", "critic")]
     roles += list(model_settings("interview").values())

@@ -7,7 +7,9 @@ Proves the real agent can fill the contract the other agents already depend on
 import json
 
 from agents.profile.agent import run
-from agents.profile.llm_schemas import EducationOut, ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import (
+    CertificationOut, EducationOut, ExperienceOut, ProfileExtractionOut, SkillGroupOut,
+)
 from config import ROOT
 from tools.document_parser import load_cv
 
@@ -16,7 +18,7 @@ CV_PDF = ROOT / "data" / "samples" / "synthetic_cv_01.pdf"
 
 
 def entry(e: dict) -> ExperienceOut:
-    return ExperienceOut(title=e["title"], organization=e["organization"], start=e["start"],
+    return ExperienceOut(tech_stack=e["tech_stack"], links=e["links"], title=e["title"], organization=e["organization"], start=e["start"],
                          end=e["end"], bullets=[b["text"] for b in e["bullets"]])
 
 
@@ -28,7 +30,9 @@ def model_answer() -> ProfileExtractionOut:
         projects=[entry(p) for p in FIXTURE["projects"]],
         education=[EducationOut(degree=e["degree"], institution=e["institution"], start=e["start"],
                                 end=e["end"], details=[]) for e in FIXTURE["education"]],
-        skills=[s["raw"] for s in FIXTURE["skills"]], certifications=FIXTURE["certifications"],
+        skill_groups=[SkillGroupOut(category=None, skills=[s["raw"] for s in FIXTURE["skills"]])],
+        certifications=[CertificationOut(name=c["name"], issuer=c["issuer"], date=c["date"])
+                        for c in FIXTURE["certifications"]],
     )
 
 

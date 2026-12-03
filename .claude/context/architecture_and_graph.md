@@ -50,7 +50,8 @@ interview present → `done` if every turn scored (or `[]`: nothing could be pla
 
 ## Session API (`graph/session.py`), thread_id = session_id
 `start_session(graph, session_id, cv_text, job_text)` · `answer_question(graph, session_id, answer: dict)` → next question dict or None ·
-`open_question(graph, session_id)` · `get_session_state(graph, session_id)`. Interview pauses use the same mechanism (payloads in agents_contracts.md)
+`open_question(graph, session_id)` · `get_session_state(graph, session_id)`. Interview pauses use the same mechanism (payloads in agents_contracts.md).
+The web API wraps these in background threads: `api_and_ui.md`
 
 ## Registry, fit_check, validation
 - `graph/registry.py:get_agent(name)` → `agents.<name>.agent.run` (must be callable). No fake mode, no `configs/agents.yaml`

@@ -16,7 +16,9 @@ from collections.abc import Iterable
 
 from agents.profile.cleaning import clean_bullet, clean_skill_list
 from agents.profile.settings import SETTINGS
-from agents.profile.llm_schemas import EducationOut, ExperienceOut, ProfileExtractionOut
+from agents.profile.llm_schemas import (
+    CertificationOut, EducationOut, ExperienceOut, ProfileExtractionOut, SkillGroupOut,
+)
 
 COVERAGE_TARGET: float = SETTINGS["extraction"]["coverage_target"]
 _G = SETTINGS["grounding"]
@@ -68,10 +70,14 @@ def extracted_strings(out: ProfileExtractionOut) -> list[str]:
     # Dates count too: "Mar 2023 - Present" comes back as start "2023-03", and
     # the raw word "2023" must not be reported as missing.
     for exp in [*out.experiences, *out.projects]:
-        parts += [exp.title, exp.organization, exp.start or "", exp.end or "", *exp.bullets]
+        parts += [exp.title, exp.organization, exp.start or "", exp.end or "", *exp.bullets,
+                  *exp.tech_stack, *exp.links]
     for edu in out.education:
         parts += [edu.degree, edu.institution, edu.start or "", edu.end or "", *edu.details]
-    parts += [*out.skills, *out.certifications]
+    for group in out.skill_groups:
+        parts += [group.category or "", *group.skills]
+    for cert in out.certifications:
+        parts += [cert.name, cert.issuer or "", cert.date or ""]
     return [p for p in parts if p]
 
 
@@ -106,10 +112,29 @@ def apply_grounding(
         title = exp.title if good(exp.title, _G["title"], "titles") else ""
         org = exp.organization if good(exp.organization, _G["title"], "titles") else ""
         bullets = [b for b in map(clean_bullet, exp.bullets) if b and good(b, _G["bullet"], "bullets")]
+        tech = [t for t in (" ".join(t.split()) for t in exp.tech_stack) if t and good(t, _G["skill"], "skills")]
+        links = [x for x in (" ".join(x.split()) for x in exp.links) if x and good(x, _G["link"], "other")]
         return ExperienceOut(
             title=title, organization=org, start=exp.start, end=exp.end,
             bullets=list(dict.fromkeys(bullets)),
+            tech_stack=list(dict.fromkeys(tech)), links=list(dict.fromkeys(links)),
         )
+
+    def skill_group(group: SkillGroupOut, budget: int) -> SkillGroupOut:
+        skills = [s for s in clean_skill_list(group.skills, max_items=budget) if good(s, _G["skill"], "skills")]
+        category = " ".join((group.category or "").split()).rstrip(":") or None
+        if category and not good(category, _G["category"], "other"):
+            category = None
+        return SkillGroupOut(category=category, skills=skills)
+
+    def certification(cert: CertificationOut) -> CertificationOut | None:
+        name = " ".join(cert.name.split())
+        if not name or not good(name, _G["certification"], "other"):
+            return None
+        issuer = " ".join((cert.issuer or "").split()) or None
+        if issuer and not good(issuer, _G["certification"], "other"):
+            issuer = None
+        return CertificationOut(name=name, issuer=issuer, date=cert.date)
 
     def edu(item: EducationOut) -> EducationOut:
         details = [d for d in map(clean_bullet, item.details) if d and good(d, _G["bullet"], "bullets")]
@@ -121,15 +146,24 @@ def apply_grounding(
 
     headline = out.headline if out.headline and good(out.headline, _G["headline"], "other") else None
     summary = out.summary if out.summary and good(out.summary, _G["summary"], "other") else None
-    skills = [s for s in clean_skill_list(out.skills, max_items=SETTINGS["extraction"]["max_skills"]) if good(s, _G["skill"], "skills")]
-    certs = [c for c in dict.fromkeys(" ".join(c.split()) for c in out.certifications)
-             if c and good(c, _G["certification"], "other")]
+    budget = SETTINGS["extraction"]["max_skills"]
+    groups: list[SkillGroupOut] = []
+    for group in out.skill_groups:
+        cleaned_group = skill_group(group, max(budget, 0))
+        budget -= len(cleaned_group.skills)
+        if cleaned_group.skills:
+            groups.append(cleaned_group)
+    certs: list[CertificationOut] = []
+    for cert in out.certifications:
+        kept = certification(cert)
+        if kept is not None and kept.name.lower() not in {c.name.lower() for c in certs}:
+            certs.append(kept)
     cleaned = ProfileExtractionOut(
         headline=headline, summary=summary,
         experiences=[entry(e) for e in out.experiences],
         projects=[entry(p) for p in out.projects],
         education=[edu(e) for e in out.education],
-        skills=skills, certifications=certs,
+        skill_groups=groups, certifications=certs,
     )
     return cleaned, dropped
 

@@ -17,15 +17,6 @@ from schemas.resume import TailoredResume
 from tools.skill_normalizer import PARTIAL_CREDIT, normalize_text
 
 DIMENSIONS = ("must", "nice", "semantic", "seniority", "format")
-STANDARD_HEADINGS = frozenset({"experience", "projects", "education", "skills", "certifications"})
-
-
-def has_standard_heading(draft: TailoredResume, headings: frozenset[str] = STANDARD_HEADINGS) -> bool:
-    """True if any section title contains a standard heading word ("Professional Experience")."""
-    words = {word for section in draft.sections for word in _normalized(section.title).split()}
-    return bool(words & headings)
-
-
 def _normalized(text: str) -> str:
     return re.sub(r"[^a-z0-9+#]+", " ", text.lower()).strip()
 
@@ -91,12 +82,7 @@ def _skill_coverage(gap: GapReport, job: JobAnalysis, importance: str) -> float:
 
 
 def _semantic_score(draft: TailoredResume, job: JobAnalysis) -> float:
-    draft_text = draft.summary.text
-    draft_text += "\n" + "\n".join(
-        bullet.text
-        for section in draft.sections
-        for bullet in section.bullets
-    )
+    draft_text = "\n".join(bullet.text for _, bullet in draft.bullet_items())
     job_text = "\n".join([
         job.title,
         *job.responsibilities,
@@ -145,15 +131,14 @@ def _seniority_score(profile: CandidateProfile, job: JobAnalysis) -> float:
 
 
 def _format_score(draft: TailoredResume) -> float:
+    """20 points off per issue. Section headings are fixed by the export template, so not checked."""
     issues = 0
-    sections = [draft.summary.text, *(bullet.text for s in draft.sections for bullet in s.bullets)]
-    if not has_standard_heading(draft):
+    texts = [bullet.text for _, bullet in draft.bullet_items()]
+    if not draft.experience and not draft.projects:
         issues += 1
-    if not draft.sections:
+    if any(re.search(r"\b(i|me|my|mine|we|us|our)\b", text.lower()) for text in texts):
         issues += 1
-    if any(re.search(r"\b(i|me|my|mine|we|us|our)\b", text.lower()) for text in sections):
-        issues += 1
-    if any(not bullet.text.strip() for s in draft.sections for bullet in s.bullets):
+    if any(not text.strip() for text in texts[1:]):
         issues += 1
     if not draft.summary.text.strip():
         issues += 1

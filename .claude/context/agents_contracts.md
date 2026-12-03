@@ -14,9 +14,9 @@
   no readable sections → empty profile, `parse_confidence` 0 (the Supervisor asks the user)
 - Event `data`: parse_confidence, coverage, missing_sections, warnings, ... Patch: `agents.profile.llm_client.structured_call`
   (fixture `fake_llm`, `tests/profile/conftest.py`), `agents.profile.tools.normalize_skills` (`with_normalizer`), `agent.MAX_CHUNK_CHARS`
-- Gotchas: ids assigned in `builder.py` (`exp1`, `exp1_b1`, `proj1`, `edu1`). `Education` has no detail lines (GPA dropped).
-  `load_cv` returns raw text WITH contact data; the API should call `agents.profile.tools.strip_contact(raw) -> (text, ContactBlock)`.
-  `llm_output.py` is a re-export shim of `llm_schemas.py`; delete it once old branches are merged
+- Gotchas: ids assigned in `builder.py` (`exp1`, `exp1_b1`, `proj1`, `edu1`). `Education` has no detail lines (GPA dropped). LLM gives
+  `skill_groups` (CV category heading kept: skill labels stay in `Chunk.raw_text`), entry `tech_stack`/`links`, certs name/issuer/date.
+  `load_cv` keeps contact data: the API calls `agents.profile.tools.strip_contact(raw)`. `llm_output.py` = shim, delete after merges
 
 ## Interview Coach (`agents/interview/`, Member 6)
 - `job`, `profile`, `interview` → `interview` (list[InterviewTurn]), `events`, `stopped`. Models: `settings.yaml` → `models.interview`
@@ -30,20 +30,20 @@
 
 ## Resume Writer (`agents/writer/`, Member 4)
 - `profile`, `job`, `gap`, `draft`, `last_critique` → `draft`, `events` (never `round`). Model `settings.yaml` → `models.writer` (120b → 20b, effort low)
-- No draft → `generate_initial_draft` (version forced to 1); else `last_critique` → `delta_repair`: only `unsupported`/`partial` claim
-  checks re-sent (by `bullet_id`/index/text; `Not verified:` skipped), others locked. Draft gets `compact_profile`/`compact_job`
-- `validate_writer_output` (alias `validate_draft`) raises ValueError on empty/unknown `source_ids`; `run` re-asks `validation_retries`
-  (1) times with a `correction` (bad + valid ids). Still bad: repair → keep previous (`fallback: kept_previous`); first draft →
-  `drop_ungrounded`, or `WriterOutputError` if nothing is left. Event `data`: `retries`, `invalid_source_ids`, `dropped_bullets`, `fallback`
-- Jinja2 `prompts/system.md`, `task.md` (`mode` initial|repair). Fallback only on 429/bad JSON, errors propagate. Patch: `agents.writer.agent.structured_call`
-- Gotchas: inputs read with `state.get(...) or {}` (no `require`). A profile with no ids skips the id check entirely.
-  `ClaimCheck` has no `bullet_id`, so repair matches the Critic's exact text. `task.md` reads job fields that don't exist (`company`)
+- No draft → `generate_initial_draft`: LLM returns `WriterResumeOut(summary, experience/projects: [WriterEntryOut(entry_id, bullets)])`,
+  code `assemble_resume` copies every header (title, org, dates, tech, links, education, skills, certs) from the profile, keeps ALL roles
+  in CV order (a skipped role keeps its own bullets), projects in the LLM's order; unknown entry_id = retried. `clean_bullet_text` strips
+  "Accomplished <role>,". Else `last_critique` → `delta_repair`: only `unsupported`/`partial` claims re-sent by draft id (`role_0_b_1`)
+- `validate_writer_output` (= `validate_draft`) raises on empty/unknown `source_ids`; `run` re-asks `validation_retries` (1) times with a
+  `correction`. Still bad: repair → keep previous (`fallback: kept_previous`); first draft → `drop_ungrounded`, or `WriterOutputError`.
+  Event `data`: `retries`, `invalid_source_ids`, `dropped_bullets`, `fallback`. Patch: `agents.writer.agent.structured_call`. Gotchas:
+  inputs `state.get(...) or {}` (no `require`); `ClaimCheck` has no `bullet_id`, so repair matches the Critic's text
 
 ## Critic (`agents/critic/`, Member 5)
 - `draft`, `profile`, `job`, `gap`, `fit_score` → `critique`, `events`. Model `settings.yaml` → `models.critic` (120b → 20b on ANY error); `critic.yaml`:
   provisional `match_score.weights`, `session.critic_pass_threshold` 75 (`settings.yaml`). `passed` = 0 unsupported AND match_score ≥ threshold
-- Code checks win: ids = the Writer's citable set (exp1, exp1_b1, proj1, edu1); each number must be in the cited text (+ role
-  title/org/dates). LLM gets compact job + each claim's cited sources only; verdicts matched by `bullet_id` only (LLM does not echo the text)
+- Code checks win: ids = the Writer's citable set; each number must be in the cited text (+ role title/org/dates/tech). Claims =
+  `draft.bullet_items()`; LLM gets compact job + cited sources only; verdicts matched by `bullet_id` (`role_0_b_1`)
 - LLM down (`LLMUnavailableError`) → code-only review, unflagged claims `partial`; event `status: failed`, `data.fallback: "code_only"`
   (`data` also: `match_score`, `passed`, `unsupported`, `partial`). Patch: `agents.critic.agent.structured_call` / `.PASS_THRESHOLD`
 - Gotcha: a draft rejected only for a low score has nothing flagged, so it returns unchanged until `max_rounds`. Eval: `scripts/run_eval.py`

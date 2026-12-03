@@ -53,7 +53,7 @@ def flatten_profile(profile: dict[str, Any]) -> set[Fact]:
     for skill in profile.get("skills") or []:
         add("skill", "", skill.get("raw") if isinstance(skill, dict) else skill)
     for cert in profile.get("certifications") or []:
-        add("cert", "", cert)
+        add("cert", "", cert.get("name") if isinstance(cert, dict) else cert)
     return facts
 
 
