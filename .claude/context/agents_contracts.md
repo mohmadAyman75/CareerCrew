@@ -32,14 +32,10 @@
 - `profile`, `job`, `gap`, `draft`, `last_critique` → `draft`, `events` (never `round`). Config `configs/writer.yaml` (120b, temp 0.4, effort medium)
 - No draft → `generate_initial_draft` (version forced to 1); else `last_critique` → `delta_repair`: only `unsupported`/`partial` claim
   checks are re-sent (matched by `bullet_id` like `summary`/`sec_0_b_1`, then by index, then by text); supported bullets stay locked
-- `validate_writer_output(draft, profile)` raises ValueError on empty or unknown `source_ids` (alias `validate_draft`).
-  `run` catches it (and pydantic ValidationError): re-asks `validation_retries` (yaml, 1) times with a `correction` naming the bad
-  ids + the valid ones. Still bad: repair → keep previous draft (`status: failed`, `fallback: kept_previous`); first draft →
-  `drop_ungrounded` (`fallback: dropped_ungrounded`), nothing grounded left → raises `WriterOutputError`.
-  Event `data`: `retries`, `invalid_source_ids`, `dropped_bullets`, `fallback`
-- Prompts: Jinja2 `prompts/system.md`, `prompts/task.md` (`mode` = `initial` | `repair`). LLM via `llm_client.structured_call`
-  (one model, no fallback; errors propagate; no key → `LLMConfigurationError`)
-- Patch: `agents.writer.agent.structured_call` (`tests/test_writer.py`; all-real graph: `tests/test_real_graph.py`)
+- `validate_writer_output` (alias `validate_draft`) raises ValueError on empty/unknown `source_ids`; `run` re-asks `validation_retries`
+  (1) times with a `correction` (bad + valid ids). Still bad: repair → keep previous (`fallback: kept_previous`); first draft →
+  `drop_ungrounded`, or `WriterOutputError` if nothing is left. Event `data`: `retries`, `invalid_source_ids`, `dropped_bullets`, `fallback`
+- Jinja2 `prompts/system.md`, `task.md` (`mode` initial|repair). One model, no fallback, errors propagate. Patch: `agents.writer.agent.structured_call`
 - Gotchas: inputs read with `state.get(...) or {}` (no `require`). A profile with no ids skips the id check entirely.
   `ClaimCheck` has no `bullet_id`, so repair matches the Critic's exact text. `task.md` reads job fields that don't exist (`company`)
 
@@ -52,8 +48,12 @@
   (`data` also: `match_score`, `passed`, `unsupported`, `partial`). Patch: `agents.critic.agent.structured_call` / `.PASS_THRESHOLD`
 - Gotcha: a draft rejected only for a low score has nothing flagged, so it returns unchanged until `max_rounds`. Eval: `scripts/run_eval.py`
 
-## Job Intel (not written: fake only). Owner Member 3 (also `tools/skill_normalizer.py`)
-- `job_text` → `job: JobAnalysis`, `events`; must set `is_valid_job_post`. Build `agents/job_intel/agent.py:run`, flip `configs/agents.yaml`
+## Job Intel (`agents/job_intel/`, Member 3). Runs in parallel with Profile, never sees the profile
+- `job_text` → `job`, `events`. `configs/job_intel.yaml`: 20b → 120b on ANY error, temp 0, effort low; `text.max_chars` 9000
+- `compact_job_text` (long post: drop `skip_headings` sections, then cut) → one call → code: drop requirements < 80% of words
+  in the post, merge duplicate labels (must wins), `min_years` outside 0..30 → null; `esco_id` null, never `implied`
+- Not a job post → `is_valid_job_post=False`, event `status: failed` (Supervisor asks `not_a_job`). LLM error → raised (API catches).
+  Event `data`: `requirements`, `must`, `dropped_ungrounded`, `warnings`. Patch: `agents.job_intel.agent.structured_call`
 
 ## Fakes (`agents/fakes.py`)
 - `get_fake(name, scenario="happy")` → `run(state)` loading `tests/fixtures/<name>.json`; `load_fixture(name)`. Scenarios: `not_a_job`,

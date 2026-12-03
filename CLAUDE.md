@@ -4,7 +4,7 @@ CV + job post → tailored, fact-grounded CV + mock interview. LangGraph hub-and
 agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 3.10 in `venv/` (Windows).
 
 ## Architecture map
-- `agents/<name>/`: one package per agent (`supervisor`, `profile`, `writer`, `critic`, `interview`; `job_intel` not written yet)
+- `agents/<name>/`: one package per agent (`supervisor`, `profile`, `job_intel`, `writer`, `critic`, `interview`)
 - `agents/fakes.py`: fixture-backed fake agents. Used by `graph/registry.py` and tests only
 - `core/`: shared runtime: `llm.py` (only Groq caller), `env.py`, `events.py`, `prompts.py`
 - `graph/`: `state.py` (GraphState), `builder.py`, `registry.py` (fake/real), `session.py`, `fit_check.py`, `validate.py`
@@ -40,10 +40,10 @@ agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 
 
 ## Commands (run from repo root)
 ```bash
-venv/Scripts/python.exe -m pytest -q                                    # all tests (256 passing)
-venv/Scripts/python.exe -m pytest -q tests/profile                      # one agent: also tests/test_writer.py, tests/test_critic.py,
-                                                                        #   tests/test_interview_agent.py tests/test_interview_graph.py
-venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py           # full sessions, all real but job_intel, LLM stubbed
+venv/Scripts/python.exe -m pytest -q                                    # all tests (281 passing)
+venv/Scripts/python.exe -m pytest -q tests/profile                      # one agent: also tests/test_job_intel.py, tests/test_writer.py,
+                                                                        #   tests/test_critic.py, tests/test_interview_agent.py tests/test_interview_graph.py
+venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py           # full sessions, all five agents real, LLM stubbed
 venv/Scripts/python.exe -m pytest -q tests/test_router.py tests/test_phase.py tests/test_checks.py tests/test_actions.py
 venv/Scripts/python.exe -m scripts.run_session --scenario happy         # also: not_a_job unclear_cv low_fit
                                                                         #   critic_rejects_once critic_rejects_always
@@ -58,7 +58,6 @@ venv/Scripts/python.exe -m scripts.run_eval                             # Critic
 |---|---|
 | Change GraphState, phases, routing, `ask_user` questions/answers, session API | `.claude/context/architecture_and_graph.md` |
 | Edit an existing agent; its inputs/outputs, failure behavior, test patch targets | `.claude/context/agents_contracts.md` |
-| Build `job_intel` (replace the fake) | `agents_contracts.md`, then `architecture_and_graph.md` |
 | Change or read a schema, or call anything in `core/`, `tools/`, `config.py` | `.claude/context/core_and_tools.md` |
 | Add or change a config value | `core_and_tools.md` (loader) + the agent's block in `agents_contracts.md` |
 | Before writing a new helper (check it doesn't exist yet) | `.claude/context/core_and_tools.md` |
@@ -67,8 +66,10 @@ venv/Scripts/python.exe -m scripts.run_eval                             # Critic
 
 ## Open issues (details in `agents_contracts.md` → Writer / Profile)
 - Uncaught by the graph, the API must catch them: Profile `ProfileExtractionError`/`LLMConfigurationError` (every LLM call
-  failed) and Writer `WriterOutputError` (no grounded first draft after the retry). Any Groq/network error also propagates
-- `job_intel` exists only as a fake. `tools/skill_normalizer.py` not written yet. `configs/agents.yaml` still sets every agent to `fake`
+  failed), Writer `WriterOutputError` (no grounded first draft after the retry), Job Intel `LLMUnavailableError`.
+  Any Groq/network error also propagates
+- `configs/agents.yaml` still sets every agent to `fake` (all five real agents exist). `tools/skill_normalizer.py` (ESCO) and
+  the O*NET implied-skill search are not written yet, so `esco_id` is always null
 - Critic: Match Score weights are provisional (team approval); a draft rejected only for a low score loops unchanged to `max_rounds`.
   Live Groq eval (`run_eval --mode critic`) and Langfuse tracing not verified yet
 - Nobody strips the CV contact block before the graph yet (API should call `agents.profile.tools.strip_contact`)

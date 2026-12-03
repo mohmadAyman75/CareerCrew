@@ -1,0 +1,26 @@
+# Job Intelligence settings (owner: Member 3). Read by agents/job_intel/llm_client.py (model)
+# and agents/job_intel/agent.py (everything else).
+
+model:
+  primary: openai/gpt-oss-20b       # spec section 4: gpt-oss-20b, low reasoning effort
+  fallback: openai/gpt-oss-120b     # used after any error of the primary (429, timeout, bad output)
+  reasoning_effort: low
+  temperature: 0                    # extraction (spec section 6.5)
+
+text:
+  max_chars: 9000                   # ~2,300 tokens: the call stays far below the 6,000-token limit
+  # In a post longer than max_chars, sections under these headings are dropped first
+  skip_headings:
+    - what we offer
+    - benefits
+    - perks
+    - why join
+    - about us
+    - about the company
+    - how to apply
+    - equal opportunity
+
+grounding:
+  requirement: 0.8                  # share of a requirement's words that must appear in the post
+
+max_min_years: 30                   # a larger "minimum years" is a misread and becomes null

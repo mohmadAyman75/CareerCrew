@@ -43,6 +43,7 @@ CareerCrew/
 │   ├── fakes.py                     # Deterministic fake agents for offline graph testing
 │   ├── supervisor/                  # Member 1: checks, phase, router, actions
 │   ├── profile/                     # Member 2: CV -> CandidateProfile, grounding, chunking
+│   ├── job_intel/                   # Member 3: job post -> JobAnalysis (grounded skills, seniority)
 │   ├── critic/                      # Member 5: claim verification, Match Score, Critique
 │   ├── interview/                   # Member 6: interview planner and answer evaluator
 │   └── writer/                      # Member 4: Resume Writer Agent, delta-repair, prompts
@@ -56,7 +57,7 @@ CareerCrew/
 ├── configs/
 │   ├── agents.yaml                  # Fake/real toggle per worker agent
 │   ├── supervisor.yaml              # Supervisor thresholds and limits
-│   └── profile.yaml, interview.yaml, writer.yaml, critic.yaml   # Per-agent model settings and numbers
+│   └── profile.yaml, job_intel.yaml, writer.yaml, critic.yaml, interview.yaml   # Per-agent settings
 ├── data/
 │   ├── samples/                     # Synthetic CV and sample job descriptions
 │   └── eval/adversarial/cases.json  # 40 labeled fabrication cases for the Critic eval

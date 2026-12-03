@@ -1,8 +1,8 @@
 """
-Full sessions with the real agents switched on (profile, writer, interview, and at the
-end of the file the real critic too). Only the LLM calls are stubbed, so no network and no
-GROQ_API_KEY. Job Intel is still a fake (not written yet); the first tests keep the fake
-critic because its scenarios (critic_rejects_once/always) pin the rejection rounds.
+Full sessions with the real agents switched on. Only the LLM calls are stubbed, so no
+network and no GROQ_API_KEY. The first tests keep Job Intel and the Critic fake, because the
+fake critic's scenarios (critic_rejects_once/always) pin the rejection rounds; the last part
+of the file runs all five agents real.
 
 The sample CV is a backend CV and the fake job is a data-science post, so the fit is low
 (about 31/100): each session first answers the low_fit question with "continue".
@@ -192,9 +192,19 @@ def test_empty_interview_plan_ends_the_session(writer_llm, monkeypatch):
     assert agents_that_ran(graph, "happy").count("interview") == 1
 
 
-# ---------------- The real Critic in the loop (only Job Intel is still a fake) ----------------
+# ---------------- All five agents real (Job Intel and the Critic too) ----------------
 
-ALL_REAL_MODES = REAL_MODES | {"critic": "real"}
+ALL_REAL_MODES = REAL_MODES | {"job_intel": "real", "critic": "real"}
+
+
+@pytest.fixture
+def job_llm(writer_llm, monkeypatch):
+    """Job Intel answers with tests/fixtures/job.json (whose skills are all in job_01.txt)."""
+    from tests.test_job_intel import FakeLLM, fixture_out
+
+    stub = FakeLLM(fixture_out())
+    monkeypatch.setattr("agents.job_intel.agent.structured_call", stub)
+    return stub
 
 
 class CriticLLM:
@@ -228,7 +238,7 @@ class CriticLLM:
 
 
 @pytest.fixture
-def critic_llm(writer_llm, monkeypatch) -> CriticLLM:
+def critic_llm(job_llm, monkeypatch) -> CriticLLM:
     stub = CriticLLM()
     monkeypatch.setattr("agents.critic.agent.structured_call", stub)
     return stub
@@ -272,7 +282,7 @@ def test_real_critic_low_match_score_ends_at_the_round_limit(writer_llm, critic_
     assert any("below the pass threshold" in note for note in state["critique"].feedback)
 
 
-def test_real_critic_with_the_llm_down_does_not_crash_the_session(writer_llm, monkeypatch):
+def test_real_critic_with_the_llm_down_does_not_crash_the_session(writer_llm, job_llm, monkeypatch):
     from core.llm import LLMUnavailableError
 
     def down(schema, system, user):
@@ -284,3 +294,29 @@ def test_real_critic_with_the_llm_down_does_not_crash_the_session(writer_llm, mo
 
     events = [e for e in get_session_state(graph, "critic-down")["events"] if e["agent"] == "critic"]
     assert events and all(e["data"]["fallback"] == "code_only" for e in events)
+
+
+def test_all_five_real_agents_run_a_full_session(writer_llm, job_llm, critic_llm, monkeypatch):
+    monkeypatch.setattr("agents.critic.agent.PASS_THRESHOLD", 0.0)
+    graph, question = start_all_real("all-real")
+    assert question["kind"] == "approve"
+    question = answer_question(graph, "all-real", {"approved": True})
+    while question is not None:
+        question = answer_question(graph, "all-real", {"answer": "I did X, then Y, and the result was Z."})
+
+    state = get_session_state(graph, "all-real")
+    assert len(job_llm.calls) == 1                                 # one Job Intel call per session
+    assert state["job"].title == "Junior Data Scientist"
+    assert all(turn.score is not None for turn in state["interview"])
+    ran = agents_that_ran(graph, "all-real")
+    assert sorted(ran[:2]) == ["job_intel", "profile"]             # the parallel start
+    assert ran[2:6] == ["fit_check", "writer", "critic", "writer"]
+    job_event = next(e for e in state["events"] if e["agent"] == "job_intel")
+    assert job_event["status"] == "finished" and job_event["data"]["requirements"] == 14
+
+
+def test_real_job_intel_rejecting_the_post_asks_the_user(job_llm):
+    job_llm.reply = job_llm.reply.model_copy(update={"is_valid_job_post": False})
+    graph = build_graph(scenario="happy", modes=ALL_REAL_MODES)
+    question = start_session(graph, "not-a-job", sample_raw(), JOB_TEXT)
+    assert question["kind"] == "not_a_job"

@@ -30,12 +30,7 @@ def test_bad_mode_raises():
         get_agent("profile", modes=ALL_FAKE | {"profile": "maybe"})
 
 
-def test_real_agent_that_does_not_exist_yet_raises():
-    with pytest.raises(ModuleNotFoundError):
-        get_agent("job_intel", modes=ALL_FAKE | {"job_intel": "real"})
-
-
-@pytest.mark.parametrize("name", ["profile", "writer", "critic", "interview"])
+@pytest.mark.parametrize("name", ["profile", "job_intel", "writer", "critic", "interview"])
 def test_real_agent_loads(name):
     run = get_agent(name, modes=ALL_FAKE | {name: "real"})
     assert callable(run)
