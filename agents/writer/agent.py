@@ -10,9 +10,19 @@ from jinja2 import Environment, FileSystemLoader
 
 from agents.writer.llm_client import structured_call
 from agents.writer.llm_schemas import DeltaRepairOutput, WriterResumeOut
+from config import load_yaml
 from core.events import make_event as event
 from graph.state import GraphState
 from schemas.resume import TailoredBullet, TailoredResume, TailoredSection
+
+AGENT_NAME = "writer"
+# Extra LLM attempts after a draft fails validate_writer_output (configs/writer.yaml)
+MAX_VALIDATION_RETRIES: int = load_yaml("writer.yaml")["validation_retries"]
+
+
+class WriterOutputError(RuntimeError):
+    """The LLM gave no grounded first draft, even after the retries (not the user's fault)."""
+
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 _jinja_env = Environment(
@@ -114,6 +124,70 @@ def validate_writer_output(draft: TailoredResume, profile: Any) -> None:
 validate_draft = validate_writer_output
 
 
+def _all_bullets(draft: TailoredResume) -> list[TailoredBullet]:
+    return [draft.summary, *(b for section in draft.sections for b in section.bullets)]
+
+
+def find_invalid_source_ids(draft: TailoredResume, profile: Any) -> list[str]:
+    """The source_ids in the draft that are not ids of the profile (sorted, no duplicates).
+
+    Same rule as validate_writer_output: a profile without any id cannot be checked -> [].
+    """
+    valid_ids = set(extract_profile_facts(profile))
+    if not valid_ids:
+        return []
+    return sorted({
+        src_id for b in _all_bullets(draft) for src_id in b.source_ids if src_id not in valid_ids
+    })
+
+
+def build_correction(problem: str, invalid_ids: list[str], profile: Any) -> str:
+    """The note added to the prompt when the writer asks the LLM again (compact: ids only)."""
+    valid_ids = sorted(extract_profile_facts(profile))
+    lines = [f"The fact check rejected your answer: {problem.splitlines()[0][:300]}"]
+    if invalid_ids:
+        lines.append(f"These source_ids do NOT exist in the profile: {', '.join(invalid_ids)}.")
+    lines.append(
+        "Every bullet (and the summary) needs at least one source_id, and you may use ONLY "
+        f"these ids from the profile: {', '.join(valid_ids)}. Never invent an id."
+    )
+    return "\n".join(lines)
+
+
+def drop_ungrounded(
+    draft: TailoredResume, profile: Any
+) -> tuple[TailoredResume | None, int]:
+    """Last-resort cleanup of a first draft: remove the invalid ids, drop each bullet left
+    without an id, drop empty sections. Only removes, never invents.
+
+    Returns (draft, dropped_bullets), or (None, dropped_bullets) when the summary has no valid
+    id left or no bullet survives.
+    """
+    valid_ids = set(extract_profile_facts(profile))
+
+    def keep(bullet: TailoredBullet) -> TailoredBullet | None:
+        ids = [src_id for src_id in bullet.source_ids if src_id in valid_ids]
+        return TailoredBullet(text=bullet.text, source_ids=ids) if ids else None
+
+    dropped = 0
+    sections: list[TailoredSection] = []
+    for section in draft.sections:
+        kept: list[TailoredBullet] = []
+        for bullet in section.bullets:
+            grounded = keep(bullet)
+            if grounded is None:
+                dropped += 1
+            else:
+                kept.append(grounded)
+        if kept:
+            sections.append(section.model_copy(update={"bullets": kept}))
+
+    summary = keep(draft.summary)
+    if summary is None or not sections:
+        return None, dropped
+    return TailoredResume(version=draft.version, summary=summary, sections=sections), dropped
+
+
 class ResumeWriterAgent:
     """Orchestrates initial draft generation and surgical delta-repair loops.
 
@@ -155,8 +229,12 @@ class ResumeWriterAgent:
         profile: Any,
         job: Any,
         gap: Any,
+        correction: str | None = None,
     ) -> TailoredResume:
-        """Generate the initial tailored resume draft (Round 0)."""
+        """Generate the initial tailored resume draft (Round 0).
+
+        correction  the fact-check note for a retry (see build_correction), else None
+        """
         system_content = self.system_template.render()
 
         profile_dict = _to_dict(profile)
@@ -172,6 +250,7 @@ class ResumeWriterAgent:
             job=job_dict,
             gap=gap_dict,
             profile_json=compact_profile,
+            correction=correction,
         )
 
         # Prompt Caching: Static system instructions first, dynamic data last
@@ -202,8 +281,9 @@ class ResumeWriterAgent:
         draft: TailoredResume,
         profile: Any,
         critique: Any,
+        correction: str | None = None,
     ) -> TailoredResume:
-        """Delta-Repair Algorithm:
+        """Delta-Repair Algorithm (`correction`: the fact-check note for a retry, else None):
         1. Inspect critique. If passed, bypass regeneration and return unchanged.
         2. Inspect critique.claim_checks. Identify bullets flagged as unsupported or partial.
         3. Keep all supported bullets locked.
@@ -336,6 +416,7 @@ class ResumeWriterAgent:
             mode="repair",
             flagged_bullets=flagged_items,
             source_facts=profile_facts,
+            correction=correction,
         )
 
         # Prompt Caching: Static system instructions first, dynamic data last
@@ -379,6 +460,13 @@ def run(state: GraphState) -> dict[str, Any]:
     `round` is owned by the Supervisor (it adds 1 on every trip here), so it is not returned.
     The Supervisor clears `critique` before each trip and keeps the rejected one in
     `last_critique`: that is the review to repair from.
+
+    Fact check (zero fabrication): every draft goes through validate_writer_output. A draft
+    with an invented or missing source_id is asked for again MAX_VALIDATION_RETRIES times,
+    naming the bad ids. If it still fails:
+        repair trip   -> keep the previous (already valid) draft, event status "failed"
+        first draft   -> drop_ungrounded(); nothing grounded left -> raise WriterOutputError
+    LLM errors (network, 429, no key) still propagate unchanged.
     """
     profile = state.get("profile") or {}
     job = state.get("job") or {}
@@ -387,24 +475,73 @@ def run(state: GraphState) -> dict[str, Any]:
     existing_draft = state.get("draft")
 
     agent = ResumeWriterAgent()
+    previous = agent._to_resume_model(existing_draft) if existing_draft else None
 
-    if not existing_draft:
-        draft = agent.generate_initial_draft(profile=profile, job=job, gap=gap)
-    else:
-        resume_model = agent._to_resume_model(existing_draft)
-        if critique:
-            draft = agent.delta_repair(
-                draft=resume_model,
-                profile=profile,
-                critique=critique,
-            )
-        else:
-            draft = resume_model
+    if previous is not None and not critique:      # nothing to repair from
+        validate_writer_output(previous, profile)
+        return _result(previous, f"Tailored draft v{previous.version} kept", "finished")
 
-    # Hard deterministic verification
-    validate_writer_output(draft, profile)
+    def write(correction: str | None) -> TailoredResume:
+        if previous is None:
+            return agent.generate_initial_draft(profile=profile, job=job, gap=gap, correction=correction)
+        return agent.delta_repair(draft=previous, profile=profile, critique=critique, correction=correction)
 
-    return {
-        "draft": draft,
-        "events": [event("writer", f"Tailored draft v{draft.version} generated")],
+    correction: str | None = None
+    invalid_seen: set[str] = set()
+    last_draft: TailoredResume | None = None
+    for attempt in range(MAX_VALIDATION_RETRIES + 1):
+        draft: TailoredResume | None = None
+        try:
+            draft = write(correction)
+            validate_writer_output(draft, profile)
+        except ValueError as error:   # also pydantic's ValidationError (e.g. empty source_ids)
+            invalid = find_invalid_source_ids(draft, profile) if draft is not None else []
+            invalid_seen.update(invalid)
+            last_draft = draft
+            correction = build_correction(str(error), invalid, profile)
+            continue
+        return _result(draft, f"Tailored draft v{draft.version} generated", "finished",
+                       retries=attempt, invalid_source_ids=sorted(invalid_seen))
+
+    # Every attempt failed the fact check
+    retries, invalid_ids = MAX_VALIDATION_RETRIES, sorted(invalid_seen)
+    if previous is not None:
+        return _result(
+            previous,
+            f"Repair failed the fact check {retries + 1} times; kept draft v{previous.version}",
+            "failed", retries=retries, invalid_source_ids=invalid_ids, fallback="kept_previous",
+        )
+
+    salvaged, dropped = drop_ungrounded(last_draft, profile) if last_draft is not None else (None, 0)
+    if salvaged is None:
+        raise WriterOutputError(
+            f"No grounded first draft after {retries + 1} attempts "
+            f"(invalid source_ids: {', '.join(invalid_ids) or 'none'})"
+        )
+    validate_writer_output(salvaged, profile)
+    return _result(
+        salvaged,
+        f"Tailored draft v{salvaged.version} generated; {dropped} ungrounded bullet(s) removed",
+        "finished", retries=retries, invalid_source_ids=invalid_ids,
+        dropped_bullets=dropped, fallback="dropped_ungrounded",
+    )
+
+
+def _result(
+    draft: TailoredResume,
+    message: str,
+    status: str,
+    *,
+    retries: int = 0,
+    invalid_source_ids: list[str] | None = None,
+    dropped_bullets: int = 0,
+    fallback: str | None = None,
+) -> dict[str, Any]:
+    """The writer's state update: the draft and one timeline event (Profile's status/data format)."""
+    data = {
+        "retries": retries,
+        "invalid_source_ids": invalid_source_ids or [],
+        "dropped_bullets": dropped_bullets,
+        "fallback": fallback,
     }
+    return {"draft": draft, "events": [event(AGENT_NAME, message, status=status, data=data)]}

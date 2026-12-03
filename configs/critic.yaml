@@ -1,4 +1,5 @@
-# Critic Agent configuration
+# Critic Agent configuration. Read by agents/critic/llm_client.py (model) and agents/critic/agent.py
+# + tools/match_score.py (match_score).
 # These weights are PROVISIONAL defaults, not confirmed team-approved weights.
 # Change only after the team approves the Match Score methodology.
 match_score:

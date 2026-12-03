@@ -27,11 +27,11 @@
 
 Phases, checked in this order (a missing key = step not run yet, not a bug):
 no profile or no job → `start` · no gap → `analyzed` · no draft → `ready_to_write` · no critique → `drafted` ·
-interview present → `done` if every turn scored, else `interviewing` · else `passed`/`rejected` from `critique.passed`
+interview present → `done` if every turn scored (or `[]`: nothing could be planned), else `interviewing` · else `passed`/`rejected` from `critique.passed`
 
 `decide(state) -> RoutingDecision`, first match wins:
-1. `round` not int in 0..`max_rounds` → **raises** ValueError
-2. `stopped` → end
+1. `stopped` → end (first, so a stop always ends cleanly)
+2. `round` not int in 0..`max_rounds` → **raises** ValueError
 3. input check fails (CV < `min_cv_chars`, Arabic ratio > `max_arabic_ratio`, job length, < `min_job_keywords`) → ask `fix_input`
 4. `start` → missing of [profile, job_intel] (parallel)
 5. `job.is_valid_job_post` False → ask `not_a_job`

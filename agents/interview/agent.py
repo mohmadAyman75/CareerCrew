@@ -173,6 +173,11 @@ def run(state: dict) -> dict:
     # First call: plan only, so the plan is saved before any pause.
     if not turns:
         turns = plan_questions(state)
+        if not turns:
+            # Never loop: the Supervisor reads an empty interview as finished (phase.py: DONE).
+            return {"interview": [], "events": [make_event(
+                AGENT, "No interview questions could be prepared.", status="failed",
+                data={"reason": "empty_plan"})]}
         return {"interview": turns, "events": [_event(f"Planned {len(turns)} interview questions.")]}
 
     index = next((i for i, t in enumerate(turns) if t.score is None), None)

@@ -47,13 +47,13 @@ def decide(state: dict) -> RoutingDecision:
     """Read the state and return where the session goes next."""
     require_dict(state, "decide")
 
+    # 1) The user ended the session. Checked first: a stop always ends cleanly.
+    if state.get("stopped"):
+        return go("end", "The user ended the session.")
+
     round_number = state.get("round", 0)
     if not isinstance(round_number, int) or not 0 <= round_number <= MAX_ROUNDS:
         raise ValueError(f"state['round'] must be an int from 0 to {MAX_ROUNDS}, got {round_number!r}")
-
-    # 1) The user ended the session
-    if state.get("stopped"):
-        return go("end", "The user ended the session.")
 
     # 2) A problem in the user's input (empty CV, Arabic CV, not a job post, ...)
     problem = run_input_checks(state)

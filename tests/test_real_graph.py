@@ -1,7 +1,8 @@
 """
-Full sessions with every real agent switched on (profile, writer, interview).
-Only the LLM calls are stubbed, so no network and no GROQ_API_KEY.
-Job Intel and the Critic are still fakes (not written yet).
+Full sessions with the real agents switched on (profile, writer, interview, and at the
+end of the file the real critic too). Only the LLM calls are stubbed, so no network and no
+GROQ_API_KEY. Job Intel is still a fake (not written yet); the first tests keep the fake
+critic because its scenarios (critic_rejects_once/always) pin the rejection rounds.
 
 The sample CV is a backend CV and the fake job is a data-science post, so the fit is low
 (about 31/100): each session first answers the low_fit question with "continue".
@@ -154,3 +155,132 @@ def test_critic_rejects_always_stops_at_the_round_limit(writer_llm):
     # Round 2 repaired the flagged bullet; round 3 found nothing left to repair (no LLM call)
     assert writer_llm.schemas() == ["WriterResumeOut", "DeltaRepairOutput"]
     assert UNSUPPORTED not in texts(state["draft"])
+
+
+def test_writer_that_keeps_inventing_an_id_does_not_crash_the_session(writer_llm, monkeypatch):
+    """Both attempts cite an id the profile does not have: the bullet is dropped, the session goes on."""
+    good = writer_llm(WriterResumeOut, "", "")
+    invented = good.model_copy(update={"sections": [
+        *good.sections,
+        WriterSectionOut(title="Leadership", bullets=[bullet("Led a team of 12 engineers.", "exp9_b9")]),
+    ]})
+    calls = []
+    monkeypatch.setattr("agents.writer.agent.structured_call",
+                        lambda schema, system, user: calls.append(user) or invented)
+
+    graph, question = start("happy")
+    assert question["kind"] == "approve"
+
+    state = get_session_state(graph, "happy")
+    assert len(calls) == 2                                       # one retry with feedback
+    assert "exp9_b9" in calls[1]
+    assert "Led a team of 12 engineers." not in texts(state["draft"])
+    writer_event = next(e for e in state["events"] if e["agent"] == "writer")
+    assert writer_event["data"]["fallback"] == "dropped_ungrounded"
+
+
+def test_empty_interview_plan_ends_the_session(writer_llm, monkeypatch):
+    """Regression: an empty plan used to send the Supervisor back to the interview forever."""
+    monkeypatch.setattr(interview, "plan_questions", lambda state: [])
+
+    graph, question = start("happy")
+    assert question["kind"] == "approve"
+    assert answer_question(graph, "happy", {"approved": True}) is None   # finished, no loop
+
+    state = get_session_state(graph, "happy")
+    assert state["interview"] == []
+    assert agents_that_ran(graph, "happy").count("interview") == 1
+
+
+# ---------------- The real Critic in the loop (only Job Intel is still a fake) ----------------
+
+ALL_REAL_MODES = REAL_MODES | {"critic": "real"}
+
+
+class CriticLLM:
+    """Stub for agents.critic.agent.structured_call: flags UNSUPPORTED, supports everything else."""
+
+    def __init__(self) -> None:
+        self.reviews = 0
+
+    def __call__(self, schema, system, user):
+        import json
+        import re
+
+        from agents.critic.llm_schemas import ClaimCheckOut, CriticReviewOut
+
+        self.reviews += 1
+        claims = json.loads(re.findall(r"```json\n(.*?)\n```", user, re.S)[-1])
+        return CriticReviewOut(
+            claim_checks=[
+                ClaimCheckOut(
+                    bullet_id=claim["bullet_id"],
+                    bullet_text=claim["bullet_text"],
+                    verdict="unsupported" if claim["bullet_text"] == UNSUPPORTED else "supported",
+                    reason="No source mentions A/B tests." if claim["bullet_text"] == UNSUPPORTED
+                    else "Stated in the cited source.",
+                )
+                for claim in claims
+            ],
+            feedback=[],
+            writing_quality_notes=[],
+        )
+
+
+@pytest.fixture
+def critic_llm(writer_llm, monkeypatch) -> CriticLLM:
+    stub = CriticLLM()
+    monkeypatch.setattr("agents.critic.agent.structured_call", stub)
+    return stub
+
+
+def start_all_real(session_id: str) -> tuple:
+    graph = build_graph(scenario="happy", modes=ALL_REAL_MODES)
+    question = start_session(graph, session_id, sample_raw(), JOB_TEXT)
+    assert question["kind"] == "low_fit"
+    return graph, answer_question(graph, session_id, {"continue": True})
+
+
+def test_real_critic_rejects_the_invented_bullet_and_passes_the_repair(writer_llm, critic_llm, monkeypatch):
+    monkeypatch.setattr("agents.critic.agent.PASS_THRESHOLD", 0.0)    # judge only the facts here
+    graph, question = start_all_real("real-critic")
+    assert question["kind"] == "approve"
+
+    state = get_session_state(graph, "real-critic")
+    assert state["round"] == 2 and critic_llm.reviews == 2
+    assert state["last_critique"].passed is False
+    assert [c.verdict for c in state["last_critique"].claim_checks].count("unsupported") == 1
+    assert state["critique"].passed is True
+    # The Writer found the Critic's flagged claim and repaired only that bullet
+    assert writer_llm.schemas() == ["WriterResumeOut", "DeltaRepairOutput"]
+    assert UNSUPPORTED not in texts(state["draft"]) and REPAIRED in texts(state["draft"])
+    # Every number the stub Writer used (2 million, 420 ms, 6 services, 300) is in the real CV
+    assert all(c.verdict == "supported" for c in state["critique"].claim_checks)
+
+
+def test_real_critic_low_match_score_ends_at_the_round_limit(writer_llm, critic_llm):
+    """Backend CV vs data-science job: the Match Score stays under 75 every round, so the loop
+    must stop at max_rounds and ask the user, not crash or loop."""
+    graph, question = start_all_real("low-score")
+    assert question["kind"] == "approve"
+    assert "still has notes" in question["text"]
+
+    state = get_session_state(graph, "low-score")
+    assert state["round"] == 3 and critic_llm.reviews == 3
+    assert state["critique"].passed is False
+    assert state["critique"].match_score < 75
+    assert any("below the pass threshold" in note for note in state["critique"].feedback)
+
+
+def test_real_critic_with_the_llm_down_does_not_crash_the_session(writer_llm, monkeypatch):
+    from core.llm import LLMUnavailableError
+
+    def down(schema, system, user):
+        raise LLMUnavailableError("429 on every model")
+
+    monkeypatch.setattr("agents.critic.agent.structured_call", down)
+    graph, question = start_all_real("critic-down")
+    assert question["kind"] == "approve"
+
+    events = [e for e in get_session_state(graph, "critic-down")["events"] if e["agent"] == "critic"]
+    assert events and all(e["data"]["fallback"] == "code_only" for e in events)

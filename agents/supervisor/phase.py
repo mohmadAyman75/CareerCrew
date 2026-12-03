@@ -60,11 +60,13 @@ def detect_phase(state: dict) -> str:
         return DRAFTED
 
     # 5) The interview started (this only happens after the user approved the CV)
+    #    "Not started" is None. An EMPTY list means the Interview Coach could not plan any
+    #    question: that interview is over (DONE), otherwise we would route to it forever.
     if has(state, "interview"):
         turns = state["interview"]
         if not isinstance(turns, list) or not all(isinstance(t, InterviewTurn) for t in turns):
             raise TypeError("state['interview'] must be a list of InterviewTurn")
-        if turns and all(turn.score is not None for turn in turns):
+        if all(turn.score is not None for turn in turns):    # True for [] as well
             return DONE
         return INTERVIEWING
 

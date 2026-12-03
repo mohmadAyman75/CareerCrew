@@ -1,6 +1,11 @@
-# Resume Writer settings (owner: Member 4). Read by agents/writer/llm_client.py.
+# Resume Writer settings (owner: Member 4). Read by agents/writer/llm_client.py (model) and agent.py.
 
 model:
   primary: openai/gpt-oss-120b
   temperature: 0.4
   reasoning_effort: medium
+
+# When a draft cites a source_id that is not in the profile, the writer asks the LLM again this
+# many times, naming the bad ids. After that: repair trip -> keep the previous draft; first draft
+# -> drop the ungrounded ids/bullets, or raise WriterOutputError if nothing grounded is left.
+validation_retries: 1

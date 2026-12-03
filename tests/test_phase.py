@@ -46,6 +46,11 @@ def test_interview_phases():
     assert detect_phase(reviewed_state(passed=True, interview=unscored)) == INTERVIEWING
 
 
+def test_empty_interview_plan_is_done_not_interviewing():
+    # [] = the Interview Coach could not plan any question; INTERVIEWING would loop forever
+    assert detect_phase(reviewed_state(passed=True, interview=[])) == DONE
+
+
 def test_bad_values_raise():
     with pytest.raises(TypeError):
         detect_phase("not a state")

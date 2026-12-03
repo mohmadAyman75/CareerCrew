@@ -32,6 +32,17 @@ def test_stopped_session_ends():
     assert goes_to(inputs_state(stopped=True)) == ["end"]
 
 
+def test_stop_ends_even_with_a_bad_round():
+    # Regression: `round` used to be validated first, so a stop could raise
+    assert goes_to(inputs_state(stopped=True, round=MAX_ROUNDS + 5)) == ["end"]
+    with pytest.raises(ValueError, match="round"):
+        decide(inputs_state(round=MAX_ROUNDS + 5))
+
+
+def test_empty_interview_ends_instead_of_looping():
+    assert goes_to(reviewed_state(passed=True, approved=True, interview=[])) == ["end"]
+
+
 def test_bad_input_asks_the_user_to_fix_it():
     assert asks(inputs_state(cv_text="")) == "fix_input"
 

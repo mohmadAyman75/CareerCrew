@@ -7,6 +7,7 @@ by the project team before being described as production methodology.
 from __future__ import annotations
 
 import re
+
 from config import load_yaml
 
 from schemas.job import GapReport, JobAnalysis
@@ -14,6 +15,13 @@ from schemas.profile import CandidateProfile
 from schemas.resume import TailoredResume
 
 DIMENSIONS = ("must", "nice", "semantic", "seniority", "format")
+STANDARD_HEADINGS = frozenset({"experience", "projects", "education", "skills", "certifications"})
+
+
+def has_standard_heading(draft: TailoredResume, headings: frozenset[str] = STANDARD_HEADINGS) -> bool:
+    """True if any section title contains a standard heading word ("Professional Experience")."""
+    words = {word for section in draft.sections for word in _normalized(section.title).split()}
+    return bool(words & headings)
 
 
 def _normalized(text: str) -> str:
@@ -131,9 +139,7 @@ def _seniority_score(profile: CandidateProfile, job: JobAnalysis) -> float:
 def _format_score(draft: TailoredResume) -> float:
     issues = 0
     sections = [draft.summary.text, *(bullet.text for s in draft.sections for bullet in s.bullets)]
-    titles = {section.title.strip().lower() for section in draft.sections}
-    standard = {"experience", "projects", "education", "skills", "certifications"}
-    if not (titles & standard):
+    if not has_standard_heading(draft):
         issues += 1
     if not draft.sections:
         issues += 1

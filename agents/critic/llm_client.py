@@ -1,41 +1,41 @@
-"""LLM access for the Critic Agent."""
+"""
+llm_client.py: the Critic's LLM access, a thin adapter over the shared core/llm.py.
 
-import os
+One public function: structured_call(schema, system, user).
+Settings: configs/critic.yaml -> model (primary, fallback, temperature, reasoning_effort).
+Tests replace agents.critic.agent.structured_call, so no test ever calls Groq.
+
+Any failure (no key, 429, timeout, bad output on every model) raises LLMUnavailableError;
+the agent catches it and returns a code-only review (see agent.py).
+"""
+
 from typing import TypeVar
 
-from dotenv import load_dotenv
-from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 
 from config import load_yaml
+from core import llm
+from core.llm import LLMUnavailableError
 
-load_dotenv()
+__all__ = ["LLMUnavailableError", "MODEL", "structured_call"]
+
 T = TypeVar("T", bound=BaseModel)
 
-
-class LLMUnavailableError(RuntimeError):
-    """The configured Critic models could not provide a structured result."""
+MODEL = load_yaml("critic.yaml")["model"]
 
 
 def structured_call(schema: type[T], system: str, user: str) -> T:
-    if not os.getenv("GROQ_API_KEY"):
-        raise LLMUnavailableError("GROQ_API_KEY is not set")
-
-    cfg = load_yaml("critic.yaml")["model"]
-    models = [cfg["primary"], cfg["fallback"]]
-    errors: list[str] = []
-    for model_id in models:
-        try:
-            kwargs = {
-                "temperature": float(cfg["temperature"]),
-            }
-            if model_id.startswith("openai/gpt-oss"):
-                kwargs["reasoning_effort"] = cfg["reasoning_effort"]
-            llm = init_chat_model(f"groq:{model_id}", **kwargs)
-            result = llm.with_structured_output(
-                schema, method="json_schema", strict=True
-            ).invoke([("system", system), ("human", user)])
-            return result if isinstance(result, schema) else schema.model_validate(result)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{model_id}: {type(exc).__name__}: {exc}")
-    raise LLMUnavailableError("; ".join(errors))
+    """One strict structured call. Tries the primary model, then the fallback."""
+    return llm.structured_call(
+        schema,
+        system,
+        user,
+        models=[MODEL["primary"], MODEL["fallback"]],
+        temperature=float(MODEL["temperature"]),
+        reasoning_effort=MODEL.get("reasoning_effort"),
+        fallback_on="any",
+        wrap_errors=True,
+        coerce=True,
+        user_role="user",
+        agent="critic",
+    )

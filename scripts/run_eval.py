@@ -1,22 +1,25 @@
-"""Run the Critic adversarial evaluation dataset.
+"""Run the Critic adversarial evaluation dataset (data/eval/adversarial/cases.json).
 
-Default mode is offline and deterministic. Real or baseline LLM modes require
-GROQ_API_KEY and make external model calls.
+    venv/Scripts/python.exe -m scripts.run_eval                    # offline (default)
+    venv/Scripts/python.exe -m scripts.run_eval --mode critic      # the real Critic, Groq
+    venv/Scripts/python.exe -m scripts.run_eval --mode baseline    # one plain 120b call, Groq
+
+offline is a deterministic baseline that also reads each case's category label, so its
+score says nothing about the Critic: use --mode critic for that. critic and baseline need
+GROQ_API_KEY and make real model calls.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import time
-from pathlib import Path
 from typing import Callable
 
-from dotenv import load_dotenv
+from config import ROOT, load_yaml
+from core.llm import build_chat_model, require_groq_key
 
-ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "data" / "eval" / "adversarial" / "cases.json"
 
 
@@ -52,9 +55,7 @@ def offline_reviewer(case: dict) -> str:
 
 def critic_reviewer(case: dict) -> str:
     """Execute the real Critic against a minimal Pydantic graph state."""
-    load_dotenv()
-    if not os.getenv("GROQ_API_KEY"):
-        raise RuntimeError("GROQ_API_KEY is not set")
+    require_groq_key()
 
     from agents.critic.agent import run
     from schemas.job import GapReport, JobAnalysis
@@ -91,7 +92,10 @@ def critic_reviewer(case: dict) -> str:
         version=1,
         summary=TailoredBullet(
             text=case["draft_text"],
-            source_ids=[source_id for source_id in case["source_ids"] if source_id in {"exp1_b1"}],
+            # The case's profile_text is stored as exp1_b1, so a cited case points there.
+            # No citation -> an id the profile lacks (TailoredBullet forbids an empty list),
+            # which the Critic's code check rejects like a missing source.
+            source_ids=["exp1_b1"] if case["source_ids"] else ["no_source"],
         ),
         sections=[],
     )
@@ -109,10 +113,7 @@ def critic_reviewer(case: dict) -> str:
 
 def baseline_reviewer(case: dict) -> str:
     """Single-agent gpt-oss-120b baseline interface."""
-    load_dotenv()
-    if not os.getenv("GROQ_API_KEY"):
-        raise RuntimeError("GROQ_API_KEY is not set")
-    from langchain.chat_models import init_chat_model
+    require_groq_key()
 
     prompt = (
         "Classify the resume claim as supported, partial, or unsupported.\n"
@@ -120,7 +121,7 @@ def baseline_reviewer(case: dict) -> str:
         f"Claim: {case['draft_text']}\n"
         "Return exactly one of: supported, partial, unsupported"
     )
-    model = init_chat_model("groq:openai/gpt-oss-120b", temperature=0)
+    model = build_chat_model(load_yaml("critic.yaml")["model"]["primary"], temperature=0)
     response = model.invoke(prompt)
     value = str(getattr(response, "content", response)).strip().lower()
     if "unsupported" in value:

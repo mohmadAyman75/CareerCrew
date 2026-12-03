@@ -49,8 +49,11 @@ supports_reasoning_effort(model_id) / is_rate_limited(error)
 - `interview/question_bank.search_question_bank(job, profile, limit=8) -> list[{"kind","question"}]` (deterministic)
 - `interview/scoring`: `score_answer(relevance, depth, structure, evidence, feedback, better_answer_outline) -> AnswerScore`,
   `calculate_overall_score(score) -> float`
+- `match_score.calculate_match_score(profile, job, gap, draft, fit_score=None, weights=None) -> (score 0..100, breakdown)`:
+  dims `must|nice|semantic|seniority|format`, weights from `critic.yaml` (must sum to 1). `has_standard_heading(draft)`
+- `observability/tracing.critic_trace(session_id, model)`: context manager, Langfuse only if `LANGFUSE_TRACING_ENABLED=true`; no CV text sent
 - Profile-private but reusable: `agents/profile/textprep.clean_text`, `cleaning.normalize_date`, `metrics.evaluate_dir` (field F1)
 
 ## Not written yet: create in tools/, never inside an agent
 - `tools/skill_normalizer.py:normalize_skills(raws) -> list[{esco_id, label}]` (Profile imports it optionally; same length as input)
-- `tools/match_score.py` (Member 5): will replace `graph/fit_check.compute_fit_score`
+- `graph/fit_check.compute_fit_score` is still a TEMPORARY exact-name match (the Critic's Match Score does not replace it)

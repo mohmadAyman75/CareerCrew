@@ -19,7 +19,7 @@ score, then returns a `Critique` through the existing LangGraph registry.
 Reads:
 
 ```text
-draft, profile, job, gap, fit_score, round
+draft, profile, job, gap, fit_score
 ```
 
 Returns only:
@@ -52,76 +52,57 @@ Weights must be numeric, non-negative, and sum to 1.0.
 
 ## Claim verification
 
-The agent first rejects claims with missing or hallucinated `source_ids` and
-numbers absent from the cited source text. It then sends the profile, job,
-gap, and exact resume claims to a strict structured Groq call.
+1. **Code checks (cannot be overruled).** Every `source_id` must be an id the Writer may cite
+   (`exp1`, `exp1_b1`, `proj1`, `edu1`: the same set as the Writer's own check). Every number in
+   a claim must appear in the cited source text. A bullet's source text includes its role's
+   title, organization and dates, and the summary may also use the profile's own summary.
+2. **One LLM review** (`llm_client.structured_call` → `core/llm.py`, 120b then 20b on any error).
+   It sends only the compact job and each claim with the text of its own cited sources, never
+   the whole profile, to stay inside the 6,000-token budget. The LLM echoes `bullet_id` and
+   `bullet_text`; its verdicts are matched by `bullet_id` first, then by exact text.
+3. **Merge.** A code failure stays `unsupported`. A claim the LLM skipped is `unsupported`.
 
-The LLM result is merged with deterministic checks. Deterministic evidence
-failures cannot be converted back to supported by the LLM.
+`passed` = zero unsupported claims AND Match Score ≥ `pass_threshold` (75).
+
+## Failure behavior
+
+If every model fails (`LLMUnavailableError`), the Critic does not crash the session: it returns a
+code-only review. Claims that pass the code checks get `partial` ("Not verified ..."), invented ids
+and numbers are still `unsupported`, and the event has `status: "failed"`, `data.fallback: "code_only"`.
+
+Event: `{"agent": "critic", "message", "status": "finished"|"failed",
+"data": {match_score, passed, unsupported, partial, fallback}}`.
+
+## Working with the Writer and the Supervisor
+
+- The Supervisor alone counts `round`. Before a writer trip it moves `critique` to
+  `last_critique`; the Writer repairs from `last_critique` (see `.claude/context/agents_contracts.md`).
+- `ClaimCheck` has no `bullet_id` field, so the Writer finds each flagged claim by its exact
+  `bullet_text`. The Critic always copies the draft's text, never the LLM's version of it.
+- A draft rejected only for a low Match Score has nothing to repair: the Writer returns it
+  unchanged and the loop ends at `max_rounds` with the `approve` question ("still has notes").
 
 ## Running
 
-Unit tests:
-
 ```powershell
-python -m pytest tests/test_critic.py tests/test_registry.py -q
+venv/Scripts/python.exe -m pytest -q tests/test_critic.py           # unit tests, no key
+venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py       # full sessions with the real Critic, LLM stubbed
+venv/Scripts/python.exe -m scripts.run_eval                         # offline 40-case baseline (no key)
+venv/Scripts/python.exe -m scripts.run_eval --mode critic           # real Critic, needs GROQ_API_KEY
+venv/Scripts/python.exe -m scripts.run_eval --mode baseline         # single 120b call, needs GROQ_API_KEY
 ```
 
-Offline 40-case evaluation:
-
-```powershell
-python scripts/run_eval.py --mode offline
-```
-
-Real 120B baseline:
-
-```powershell
-$env:GROQ_API_KEY="..."
-python scripts/run_eval.py --mode baseline
-```
-
-Real Critic evaluation:
-
-```powershell
-$env:GROQ_API_KEY="..."
-python scripts/run_eval.py --mode critic
-```
-
-No API key is required for ordinary unit tests.
+The offline mode reads each case's category label, so its score is a baseline only, not a
+measure of the Critic.
 
 ## Langfuse
 
-Tracing is disabled by default. To enable optional tracing:
+Tracing (`observability/tracing.py`) is off unless `LANGFUSE_TRACING_ENABLED=true`
+(keys in `.env`, see `.env.example`; `pip install langfuse`). Only ids, model name, status and
+duration are sent, never CV or resume text. A tracing failure never fails the Critic.
+Not verified against a live Langfuse project yet.
 
-```text
-LANGFUSE_TRACING_ENABLED=true
-LANGFUSE_PUBLIC_KEY=...
-LANGFUSE_SECRET_KEY=...
-LANGFUSE_HOST=https://cloud.langfuse.com
-```
+## Status
 
-Install the Langfuse SDK only when tracing is needed:
-
-```powershell
-python -m pip install langfuse
-```
-
-Tracing never sends raw CV or resume text. Observability failures do not fail
-the Critic run.
-
-## Integration blockers
-
-These issues require confirmation or minimal changes from Members 1 and 4:
-
-1. The Supervisor clears `critique` before sending a rejected draft back to the Writer.
-2. [agents/writer/agent.py](../writer/agent.py) and Supervisor routing both affect
-   round progression, so the exact round ownership should be standardized.
-3. `ClaimCheck` has no dedicated bullet ID. The Critic uses exact `bullet_text`,
-   which is the compatibility mechanism used by the existing Writer.
-
-The shared configuration remains `critic: fake` until the team approves
-activation:
-
-```yaml
-critic: real
-```
+`configs/agents.yaml` keeps `critic: fake` like the other agents until the team switches the
+graph to real agents. The Match Score weights in `configs/critic.yaml` are provisional.

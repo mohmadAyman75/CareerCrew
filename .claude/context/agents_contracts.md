@@ -2,8 +2,8 @@
 
 ## Supervisor (`agents/supervisor/`, Member 1)
 - Reads everything → writes routing keys + user-answer keys. No LLM. Full flow: `architecture_and_graph.md`
-- Tests: `tests/test_router.py`, `test_phase.py`, `test_checks.py`, `test_actions.py`. Event: `actions.event(message, agent="supervisor")`
-- `prompts/chat_route.md` is unused (planned chat router)
+- Tests: `tests/test_router.py`, `test_phase.py`, `test_checks.py`, `test_actions.py`. Event: `actions.event(message, agent="supervisor")`.
+  `prompts/chat_route.md` is unused (planned chat router)
 
 ## Profile (`agents/profile/`, Member 2)
 - `cv_text` (+ `session_id` for logs) → `profile`, `events`. Config `configs/profile.yaml` (model, chunking, grounding, confidence)
@@ -12,39 +12,49 @@
   → one call per chunk → `grounding.apply_grounding` → coverage < 0.90 → one retry → `builder.merge_extractions` + `build_candidate_profile`
 - Failure: no key → raises `LLMConfigurationError` · every chunk fails → raises `ProfileExtractionError` ·
   no readable sections → empty profile, `parse_confidence` 0 (the Supervisor asks the user)
-- Event: `{"agent","message","status": "finished"|"failed","data": {parse_confidence, coverage, missing_sections, warnings, ...}}`
-- Patch: `agents.profile.llm_client.structured_call` (fixture `fake_llm` in `tests/profile/conftest.py`),
-  `agents.profile.tools.normalize_skills` (`with_normalizer`), `agents.profile.agent.MAX_CHUNK_CHARS`
+- Event `data`: parse_confidence, coverage, missing_sections, warnings, ... Patch: `agents.profile.llm_client.structured_call`
+  (fixture `fake_llm`, `tests/profile/conftest.py`), `agents.profile.tools.normalize_skills` (`with_normalizer`), `agent.MAX_CHUNK_CHARS`
 - Gotchas: ids assigned in `builder.py` (`exp1`, `exp1_b1`, `proj1`, `edu1`). `Education` has no detail lines (GPA dropped).
   `load_cv` returns raw text WITH contact data; the API should call `agents.profile.tools.strip_contact(raw) -> (text, ContactBlock)`.
   `llm_output.py` is a re-export shim of `llm_schemas.py`; delete it once old branches are merged
 
 ## Interview Coach (`agents/interview/`, Member 6)
 - `job`, `profile`, `interview` → `interview` (list[InterviewTurn]), `events`, `stopped`. Config `configs/interview.yaml`
-- Roles: `planner` 20b → 120b (temp 0.6), `scorer` 120b → `qwen/qwen3.8-27b` (temp 0). Fallback on ANY error
+- Roles: `planner` 20b → 120b (temp 0.6), `scorer` 120b → `qwen/qwen3.8-27b` (temp 0). Fallback on ANY error.
+  Scores clamped to 1-5 in code; at most one follow-up per question; only compact job/profile JSON is sent
 - One step per call: 1st call plans 6-8 questions (≥2 technical, ≥1 behavioral) and returns them unanswered;
   later calls `interrupt({"kind": "interview_answer"|"interview_follow_up", "text", "index", "total"})`, resume `{"answer"}` or `{"stop": true}`
-- Failure: any LLM failure → `LLMUnavailableError` → plan from `tools/interview/question_bank.py`, or neutral 3/5 scores
-- Scores clamped to 1-5 in code; at most one follow-up per question; only compact job/profile JSON is sent
+- Failure: any LLM failure → `LLMUnavailableError` → plan from `tools/interview/question_bank.py`, or neutral 3/5 scores.
+  Empty plan → returns `interview: []` + `status: "failed"` event; the Supervisor reads `[]` as DONE
 - Patch: `agents.interview.agent.structured_call` and `agents.interview.agent.interrupt` (tests: `test_interview_agent.py`, `test_interview_graph.py`)
 
 ## Resume Writer (`agents/writer/`, Member 4)
 - `profile`, `job`, `gap`, `draft`, `last_critique` → `draft`, `events` (never `round`). Config `configs/writer.yaml` (120b, temp 0.4, effort medium)
 - No draft → `generate_initial_draft` (version forced to 1); else `last_critique` → `delta_repair`: only `unsupported`/`partial` claim
   checks are re-sent (matched by `bullet_id` like `summary`/`sec_0_b_1`, then by index, then by text); supported bullets stay locked
-- `validate_writer_output(draft, profile)` raises ValueError on empty or unknown `source_ids` (alias `validate_draft`)
+- `validate_writer_output(draft, profile)` raises ValueError on empty or unknown `source_ids` (alias `validate_draft`).
+  `run` catches it (and pydantic ValidationError): re-asks `validation_retries` (yaml, 1) times with a `correction` naming the bad
+  ids + the valid ones. Still bad: repair → keep previous draft (`status: failed`, `fallback: kept_previous`); first draft →
+  `drop_ungrounded` (`fallback: dropped_ungrounded`), nothing grounded left → raises `WriterOutputError`.
+  Event `data`: `retries`, `invalid_source_ids`, `dropped_bullets`, `fallback`
 - Prompts: Jinja2 `prompts/system.md`, `prompts/task.md` (`mode` = `initial` | `repair`). LLM via `llm_client.structured_call`
   (one model, no fallback; errors propagate; no key → `LLMConfigurationError`)
 - Patch: `agents.writer.agent.structured_call` (`tests/test_writer.py`; all-real graph: `tests/test_real_graph.py`)
-- Gotchas: inputs read with `state.get(...) or {}` (no `require`). An invented `source_id` raises → session crashes (no retry).
-  `ClaimCheck` has no `bullet_id`, so repair matches by text substring. `task.md` reads job fields that don't exist (`company`)
+- Gotchas: inputs read with `state.get(...) or {}` (no `require`). A profile with no ids skips the id check entirely.
+  `ClaimCheck` has no `bullet_id`, so repair matches the Critic's exact text. `task.md` reads job fields that don't exist (`company`)
 
-## Job Intel / Critic (not written: fakes only)
-- `job_intel`: `job_text` → `job: JobAnalysis`, `events`. Must set `is_valid_job_post`. Owner Member 3 (also `tools/skill_normalizer.py`)
-- `critic`: `draft` (+ profile, job) → `critique: Critique`, `events`. `passed` only with zero unsupported claims. Owner Member 5
-- To build one: `agents/<name>/agent.py:run`, follow the layout rules in CLAUDE.md, flip `configs/agents.yaml` to `real`, update this file
+## Critic (`agents/critic/`, Member 5)
+- `draft`, `profile`, `job`, `gap`, `fit_score` → `critique`, `events`. `configs/critic.yaml`: 120b → 20b on ANY error, temp 0,
+  provisional `match_score.weights`, `pass_threshold` 75. `passed` = 0 unsupported AND match_score ≥ threshold
+- Code checks win: ids = the Writer's citable set (exp1, exp1_b1, proj1, edu1); each number must be in the cited text (+ role
+  title/org/dates). LLM gets compact job + each claim's cited sources only; verdicts matched by `bullet_id`, then text
+- LLM down (`LLMUnavailableError`) → code-only review, unflagged claims `partial`; event `status: failed`, `data.fallback: "code_only"`
+  (`data` also: `match_score`, `passed`, `unsupported`, `partial`). Patch: `agents.critic.agent.structured_call` / `.PASS_THRESHOLD`
+- Gotcha: a draft rejected only for a low score has nothing flagged, so it returns unchanged until `max_rounds`. Eval: `scripts/run_eval.py`
+
+## Job Intel (not written: fake only). Owner Member 3 (also `tools/skill_normalizer.py`)
+- `job_text` → `job: JobAnalysis`, `events`; must set `is_valid_job_post`. Build `agents/job_intel/agent.py:run`, flip `configs/agents.yaml`
 
 ## Fakes (`agents/fakes.py`)
-- `get_fake(name, scenario="happy")` → `run(state)` loading `tests/fixtures/<name>.json`; `load_fixture(name)`; `FIXTURES_DIR`
-- Scenarios: `not_a_job` (job invalid), `unclear_cv` (confidence 0.4), `low_fit` (no skills),
-  `critic_rejects_once` (round 1 fails), `critic_rejects_always`. Fakes `require()` the same inputs as the real agents
+- `get_fake(name, scenario="happy")` → `run(state)` loading `tests/fixtures/<name>.json`; `load_fixture(name)`. Scenarios: `not_a_job`,
+  `unclear_cv` (conf 0.4), `low_fit` (no skills), `critic_rejects_once` (round 1 fails), `critic_rejects_always`. Same `require()`s as real

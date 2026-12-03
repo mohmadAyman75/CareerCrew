@@ -43,6 +43,7 @@ CareerCrew/
 │   ├── fakes.py                     # Deterministic fake agents for offline graph testing
 │   ├── supervisor/                  # Member 1: checks, phase, router, actions
 │   ├── profile/                     # Member 2: CV -> CandidateProfile, grounding, chunking
+│   ├── critic/                      # Member 5: claim verification, Match Score, Critique
 │   ├── interview/                   # Member 6: interview planner and answer evaluator
 │   └── writer/                      # Member 4: Resume Writer Agent, delta-repair, prompts
 ├── api/                             # FastAPI backend service
@@ -55,9 +56,10 @@ CareerCrew/
 ├── configs/
 │   ├── agents.yaml                  # Fake/real toggle per worker agent
 │   ├── supervisor.yaml              # Supervisor thresholds and limits
-│   └── profile.yaml, interview.yaml, writer.yaml   # Per-agent model settings and numbers
+│   └── profile.yaml, interview.yaml, writer.yaml, critic.yaml   # Per-agent model settings and numbers
 ├── data/
-│   └── samples/                     # Synthetic CV and sample job descriptions
+│   ├── samples/                     # Synthetic CV and sample job descriptions
+│   └── eval/adversarial/cases.json  # 40 labeled fabrication cases for the Critic eval
 ├── docker/
 │   ├── api.Dockerfile               # Multi-stage API build with headless LibreOffice
 │   └── ui.Dockerfile                # Multi-stage Streamlit UI build
@@ -71,9 +73,11 @@ CareerCrew/
 │   ├── session.py                   # Session lifecycle management
 │   ├── state.py                     # Shared GraphState TypedDict contract
 │   └── validate.py                  # Runtime state assertions
+├── observability/tracing.py         # Optional Langfuse tracing (off by default)
 ├── schemas/                         # Shared Pydantic v2 data contracts
 ├── scripts/
-│   └── run_session.py               # CLI runner for end-to-end sessions
+│   ├── run_session.py               # CLI runner for end-to-end sessions
+│   └── run_eval.py                  # Critic adversarial evaluation (offline / critic / baseline)
 ├── tests/
 │   ├── fixtures/                    # Canonical JSON fixtures per schema
 │   ├── test_writer.py               # Member 4: writer, guardrail, and export tests
@@ -81,6 +85,7 @@ CareerCrew/
 ├── tools/
 │   ├── document_parser.py           # PDF CV and text job description reader
 │   ├── docx_export.py               # Member 4: ATS DOCX generator & PDF converter
+│   ├── match_score.py               # Member 5: deterministic Match Score (5 weighted dimensions)
 │   └── interview/                   # Question bank and scoring helpers
 └── ui/                              # Frontend user interface
 ```

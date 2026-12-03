@@ -11,6 +11,16 @@ repairs only the bullets the Critic rejects.
 - Every bullet carries `source_ids` that must exist in the profile; `validate_writer_output()`
   raises if one is missing or invented.
 
+## When the LLM invents a source_id
+
+1. Ask again `validation_retries` times (`configs/writer.yaml`, default 1), adding a correction that names the bad ids
+   and lists the valid ones.
+2. Still bad on a repair trip: keep the previous draft (it already passed). Event `status: "failed"`, `fallback: "kept_previous"`.
+3. Still bad on the first draft: `drop_ungrounded()` removes the bad ids and every bullet left without one
+   (`fallback: "dropped_ungrounded"`). If the summary or every bullet is lost, raise `WriterOutputError`.
+
+LLM errors (network, 429, missing key) are not retried here; they propagate.
+
 ## How it works
 
 | Round | What happens |

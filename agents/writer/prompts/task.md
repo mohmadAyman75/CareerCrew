@@ -42,3 +42,8 @@ You are performing a targeted Delta-Repair on specific bullets rejected by the C
 {% endfor %}
 {% endfor %}
 {% endif %}
+{% if correction %}
+
+### CORRECTION: YOUR PREVIOUS ANSWER FAILED THE FACT CHECK
+{{ correction }}
+{% endif %}

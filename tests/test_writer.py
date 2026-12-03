@@ -10,7 +10,9 @@ from pydantic import ValidationError
 
 from agents.fakes import load_fixture
 from agents.writer.agent import (
+    WriterOutputError,
     extract_profile_facts,
+    find_invalid_source_ids,
     run,
     validate_draft,
     validate_writer_output,
@@ -59,10 +61,11 @@ class FakeWriterLLM:
     def __init__(self) -> None:
         self.calls: list[dict] = []
         self.reply = None
+        self.replies: list = []           # when set, one reply per call, in order
 
     def __call__(self, schema, system, user):
         self.calls.append({"schema": schema, "system": system, "user": user})
-        return self.reply
+        return self.replies.pop(0) if self.replies else self.reply
 
 
 @pytest.fixture
@@ -314,6 +317,124 @@ def test_run_delta_repair_preserves_supported_bullets(sample_profile, sample_dra
         == "Built a Scikit-learn churn prediction model validated on the test set."
     )
     assert updated_draft.sections[0].bullets[1].source_ids == flagged_source_ids
+
+
+# ==============================================================================
+# 4b. Fact-check retry and fallback (an invented source_id must not crash the session)
+# ==============================================================================
+
+
+def resume_out(summary_ids: list[str], *bullets: tuple[str, list[str]]) -> WriterResumeOut:
+    return WriterResumeOut(
+        version=1,
+        summary=WriterBulletOut(text="Data scientist with Python and NLP.", source_ids=summary_ids),
+        sections=[WriterSectionOut(
+            title="Experience",
+            bullets=[WriterBulletOut(text=text, source_ids=ids) for text, ids in bullets],
+        )],
+    )
+
+
+GOOD = ("Analyzed 2 million payment transactions with Python.", ["exp1_b1"])
+INVENTED = ("Led a team of 12 engineers.", ["exp9_b9"])
+
+
+@pytest.fixture
+def first_draft_state(sample_profile, sample_job, sample_gap) -> dict:
+    return {"profile": sample_profile, "job": sample_job, "gap": sample_gap, "round": 1}
+
+
+def test_find_invalid_source_ids(sample_profile, sample_draft):
+    assert find_invalid_source_ids(sample_draft, sample_profile) == []
+    bad = sample_draft.model_copy(update={"summary": TailoredBullet(text="x", source_ids=["exp1_b1", "zz9", "aa1"])})
+    assert find_invalid_source_ids(bad, sample_profile) == ["aa1", "zz9"]
+
+
+def test_invented_id_is_retried_once_with_feedback(first_draft_state, fake_llm):
+    fake_llm.replies = [resume_out(["exp1_b1"], GOOD, INVENTED), resume_out(["exp1_b1"], GOOD)]
+
+    result = run(first_draft_state)
+
+    assert len(fake_llm.calls) == 2
+    first, retry = fake_llm.calls[0]["user"], fake_llm.calls[1]["user"]
+    assert "CORRECTION" not in first
+    assert "CORRECTION" in retry and "exp9_b9" in retry
+    assert "exp1_b1" in retry.split("CORRECTION")[1]            # the valid ids are listed
+    assert texts_of(result["draft"]) == [GOOD[0]]
+    event = result["events"][0]
+    assert event["status"] == "finished"
+    assert event["data"]["retries"] == 1
+    assert event["data"]["invalid_source_ids"] == ["exp9_b9"]
+    assert event["data"]["fallback"] is None
+
+
+def test_empty_source_ids_from_the_llm_are_retried(first_draft_state, fake_llm):
+    # WriterResumeOut allows [], TailoredBullet does not: that ValidationError is retried too
+    fake_llm.replies = [resume_out(["exp1_b1"], GOOD, ("No source.", [])), resume_out(["exp1_b1"], GOOD)]
+    result = run(first_draft_state)
+    assert len(fake_llm.calls) == 2
+    assert result["events"][0]["data"]["retries"] == 1
+
+
+def test_first_draft_still_invented_after_retry_drops_the_ungrounded_bullet(first_draft_state, fake_llm):
+    fake_llm.reply = resume_out(["exp1_b1", "exp9_b1"], GOOD, INVENTED)
+
+    result = run(first_draft_state)
+
+    assert len(fake_llm.calls) == 2                              # 1 + validation_retries
+    draft = result["draft"]
+    assert texts_of(draft) == [GOOD[0]]                          # the invented bullet is gone
+    assert draft.summary.source_ids == ["exp1_b1"]               # the invented id is stripped
+    validate_writer_output(draft, first_draft_state["profile"])
+    data = result["events"][0]["data"]
+    assert data["fallback"] == "dropped_ungrounded"
+    assert data["dropped_bullets"] == 1
+    assert data["invalid_source_ids"] == ["exp9_b1", "exp9_b9"]
+
+
+def test_first_draft_with_nothing_grounded_raises_writer_output_error(first_draft_state, fake_llm):
+    fake_llm.reply = resume_out(["exp9_b1"], INVENTED)
+    with pytest.raises(WriterOutputError, match="exp9_b1"):
+        run(first_draft_state)
+    assert len(fake_llm.calls) == 2
+
+
+def test_repair_still_invented_after_retry_keeps_the_previous_draft(sample_profile, sample_draft, fake_llm):
+    critique = make_failing_critique(sample_draft)
+    fake_llm.reply = DeltaRepairOutput(repaired_bullets=[
+        RepairedBullet(bullet_id="sec_0_b_1", text="Invented again.", source_ids=["exp9_b9"]),
+    ])
+    state = {"profile": sample_profile, "job": {}, "gap": {}, "round": 2,
+             "critique": None, "last_critique": critique, "draft": sample_draft}
+
+    result = run(state)
+
+    assert [c["schema"] for c in fake_llm.calls] == [DeltaRepairOutput, DeltaRepairOutput]
+    assert "exp9_b9" in fake_llm.calls[1]["user"]
+    assert result["draft"] == sample_draft                       # version unchanged
+    event = result["events"][0]
+    assert event["status"] == "failed"
+    assert event["data"]["fallback"] == "kept_previous"
+
+
+def test_retry_count_comes_from_config(first_draft_state, fake_llm, monkeypatch):
+    monkeypatch.setattr("agents.writer.agent.MAX_VALIDATION_RETRIES", 0)
+    fake_llm.reply = resume_out(["exp1_b1"], GOOD, INVENTED)
+    run(first_draft_state)
+    assert len(fake_llm.calls) == 1
+
+
+def texts_of(draft: TailoredResume) -> list[str]:
+    return [b.text for section in draft.sections for b in section.bullets]
+
+
+def make_failing_critique(draft: TailoredResume) -> Critique:
+    return Critique(
+        match_score=60.0, score_breakdown={"must": 0.6},
+        claim_checks=[ClaimCheck(bullet_text=draft.sections[0].bullets[1].text,
+                                 verdict="unsupported", reason="Not in the CV.")],
+        feedback=["Fix bullet 2."], passed=False,
+    )
 
 
 def test_llm_client_uses_writer_config_and_core_llm(monkeypatch):

@@ -189,3 +189,20 @@ def test_missing_profile_raises(state):
     del state["profile"]
     with pytest.raises(KeyError):
         interview.run(state)
+
+
+def test_empty_plan_returns_empty_interview_and_a_failed_event(monkeypatch, state):
+    """Regression: an empty plan must not make the Supervisor route here forever."""
+    def llm_down(*args, **kwargs):
+        raise LLMUnavailableError("down")
+
+    monkeypatch.setattr(interview, "structured_call", llm_down)
+    monkeypatch.setattr(interview, "search_question_bank", lambda job, profile, limit: [])
+    asked = stub_interrupt(monkeypatch, [])
+
+    result = interview.run(state)
+
+    assert result["interview"] == []
+    assert asked == []
+    assert result["events"][0]["status"] == "failed"
+    assert result["events"][0]["data"] == {"reason": "empty_plan"}

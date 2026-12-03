@@ -53,6 +53,7 @@ def review_checks(draft: TailoredResume, verdict="supported"):
     return CriticReviewOut(
         claim_checks=[
             ClaimCheckOut(
+                bullet_id=claim["bullet_id"],
                 bullet_text=claim["bullet_text"],
                 verdict=verdict,
                 reason="The supplied source profile evidence establishes this claim."
@@ -74,6 +75,9 @@ def test_supported_claims_pass(profile, job, gap, draft):
     assert isinstance(critique, Critique)
     assert set(result) == {"critique", "events"}
     assert critique.passed is True
+    event = result["events"][0]
+    assert event["agent"] == "critic" and event["status"] == "finished"
+    assert event["data"]["fallback"] is None and event["data"]["unsupported"] == 0
     assert all(check.verdict == "supported" for check in critique.claim_checks)
 
 
@@ -152,7 +156,7 @@ def test_match_score_is_reproducible(profile, job, gap, draft):
     assert set(breakdown_a) == {"must", "nice", "semantic", "seniority", "format"}
 
 
-def test_empty_profile_profile_profile(profile, job, gap, draft):
+def test_empty_profile_makes_every_claim_unsupported(profile, job, gap, draft):
     empty = CandidateProfile(
         headline=None,
         summary=None,
@@ -201,13 +205,155 @@ def test_format_validation(profile, job, gap, draft):
 
 
 def test_adversarial_dataset_has_40_labeled_cases():
-    from agents.fakes import ROOT
-
     import json
-    from pathlib import Path
 
-    path = Path(ROOT) / "data" / "eval" / "adversarial" / "cases.json"
+    from config import ROOT
+
+    path = ROOT / "data" / "eval" / "adversarial" / "cases.json"
     cases = json.loads(path.read_text(encoding="utf-8"))
     assert len(cases) == 40
     assert len({case["id"] for case in cases}) == 40
     assert all(case["ground_truth"] in {"supported", "partial", "unsupported"} for case in cases)
+
+
+# ---------------- Integration with the Writer, the Supervisor and core/ ----------------
+
+def test_registry_loads_this_run():
+    from graph.registry import get_agent
+
+    modes = {"profile": "fake", "job_intel": "fake", "writer": "fake", "critic": "real", "interview": "fake"}
+    assert get_agent("critic", modes=modes) is critic.run
+
+
+def test_llm_client_uses_critic_config_and_core_llm(monkeypatch):
+    from agents.critic import llm_client
+
+    seen = {}
+    monkeypatch.setattr("core.llm.structured_call", lambda schema, system, user, **kw: seen.update(kw) or "ok")
+    assert llm_client.structured_call(CriticReviewOut, "s", "u") == "ok"
+    assert seen["models"] == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert seen["agent"] == "critic" and seen["temperature"] == 0.0
+
+
+def test_claims_use_the_writers_bullet_ids(draft):
+    ids = [claim["bullet_id"] for claim in critic.collect_claims(draft)]
+    assert ids[:3] == ["summary", "sec_0_b_0", "sec_0_b_1"]
+    assert ids[-1] == "sec_1_b_2"
+
+
+def test_parent_ids_are_valid_like_in_the_writer(profile):
+    """The Writer accepts any profile id (exp1, proj1, edu1, exp1_b1); the Critic must agree."""
+    from agents.writer.agent import extract_profile_facts as writer_ids
+
+    assert critic.collect_valid_profile_ids(profile) == set(writer_ids(profile))
+
+
+def test_dates_from_the_cited_role_are_not_invented_numbers(profile, job, gap, draft):
+    """exp1 ran 2025-07 to 2025-09: "in 2025" is backed by the role the bullet cites."""
+    dated = draft.model_copy(deep=True)
+    first = dated.sections[0].bullets[0]
+    dated.sections[0].bullets[0] = first.model_copy(update={"text": first.text.replace("at Fawry", "at Fawry in 2025")})
+    with patch("agents.critic.agent.structured_call", return_value=review_checks(dated)):
+        result = critic.run(state(profile, job, gap, dated))
+    assert all(check.verdict == "supported" for check in result["critique"].claim_checks)
+
+
+def test_llm_verdict_is_matched_by_bullet_id_when_the_text_drifts(profile, job, gap, draft):
+    review = review_checks(draft, verdict="supported")
+    drifted = [c.model_copy(update={"bullet_text": c.bullet_text.rstrip(".")}) for c in review.claim_checks]
+    review = review.model_copy(update={"claim_checks": drifted})
+    with patch("agents.critic.agent.structured_call", return_value=review):
+        result = critic.run(state(profile, job, gap, draft))
+    assert all(check.verdict == "supported" for check in result["critique"].claim_checks)
+
+
+def test_prompt_sends_only_cited_sources_not_the_whole_profile(profile, job, gap, draft):
+    seen = {}
+    def fake(schema, system, user):
+        seen["user"] = user
+        return review_checks(draft)
+    with patch("agents.critic.agent.structured_call", side_effect=fake):
+        critic.run(state(profile, job, gap, draft))
+    assert "Cleaned and analyzed 2 million payment transactions" in seen["user"]   # exp1_b1, cited
+    assert "Movie Recommender" in seen["user"]                                     # proj2, cited
+    assert "parse_confidence" not in seen["user"] and "learning_plan" not in seen["user"]
+    assert "{{" not in seen["user"]
+
+
+def test_llm_down_gives_a_code_only_review_instead_of_crashing(profile, job, gap, draft):
+    from core.llm import LLMUnavailableError
+
+    with patch("agents.critic.agent.structured_call", side_effect=LLMUnavailableError("429")):
+        result = critic.run(state(profile, job, gap, draft))
+    critique = result["critique"]
+    assert all(check.verdict == "partial" for check in critique.claim_checks)
+    assert all(check.reason == critic.NOT_VERIFIED for check in critique.claim_checks)
+    event = result["events"][0]
+    assert event["status"] == "failed" and event["data"]["fallback"] == "code_only"
+
+
+def test_llm_down_still_catches_invented_ids(profile, job, gap, draft):
+    from core.llm import LLMUnavailableError
+
+    bad = draft.model_copy(deep=True)
+    bad.summary = bad.summary.model_copy(update={"source_ids": ["exp9_b9"]})
+    with patch("agents.critic.agent.structured_call", side_effect=LLMUnavailableError("down")):
+        result = critic.run(state(profile, job, gap, bad))
+    assert result["critique"].passed is False
+    assert result["critique"].claim_checks[0].verdict == "unsupported"
+
+
+def test_low_match_score_fails_and_says_why(profile, job, gap, draft, monkeypatch):
+    monkeypatch.setattr(critic, "PASS_THRESHOLD", 99.9)
+    with patch("agents.critic.agent.structured_call", return_value=review_checks(draft)):
+        result = critic.run(state(profile, job, gap, draft))
+    assert result["critique"].passed is False
+    assert any("below the pass threshold" in note for note in result["critique"].feedback)
+
+
+def test_writer_repairs_exactly_the_bullet_the_critic_flagged(profile, job, gap, draft, monkeypatch):
+    """Contract check: the Writer's delta_repair finds the Critic's flagged claim by its text."""
+    from agents.writer import agent as writer
+    from agents.writer.llm_schemas import DeltaRepairOutput, RepairedBullet
+
+    review = review_checks(draft)
+    flagged = review.claim_checks[2].model_copy(update={"verdict": "unsupported", "reason": "Not in exp1_b2."})
+    review = review.model_copy(update={"claim_checks": [*review.claim_checks[:2], flagged, *review.claim_checks[3:]]})
+    with patch("agents.critic.agent.structured_call", return_value=review):
+        critique = critic.run(state(profile, job, gap, draft))["critique"]
+    assert critique.passed is False
+
+    sent = {}
+    def fake_writer(schema, system, user):
+        sent["user"] = user
+        return DeltaRepairOutput(repaired_bullets=[
+            RepairedBullet(bullet_id="sec_0_b_1", text="Built a Scikit-learn churn model.", source_ids=["exp1_b2"]),
+        ])
+    monkeypatch.setattr("agents.writer.agent.structured_call", fake_writer)
+    result = writer.run({"profile": profile, "job": job, "gap": gap, "draft": draft, "last_critique": critique})
+    assert "sec_0_b_1" in sent["user"]
+    assert result["draft"].version == 2
+    assert result["draft"].sections[0].bullets[1].text == "Built a Scikit-learn churn model."
+
+
+def test_standard_heading_matches_words_inside_titles(draft):
+    from tools.match_score import has_standard_heading
+
+    renamed = draft.model_copy(update={"sections": [
+        s.model_copy(update={"title": "Professional Experience"}) for s in draft.sections
+    ]})
+    assert has_standard_heading(renamed)
+    assert not critic.format_issues(renamed)
+
+
+def test_tracing_is_a_no_op_when_disabled(monkeypatch):
+    from observability.tracing import critic_trace
+
+    monkeypatch.delenv("LANGFUSE_TRACING_ENABLED", raising=False)
+    with critic_trace("s1", "m") as trace:
+        pass
+    assert trace["status"] == "success" and trace["agent"] == "critic"
+    with pytest.raises(RuntimeError):
+        with critic_trace("s1", "m") as trace:
+            raise RuntimeError("boom")
+    assert trace["status"] == "error"
