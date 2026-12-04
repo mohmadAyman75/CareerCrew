@@ -3,3 +3,7 @@
 *.docx binary
 *.png binary
 *.zip binary
+
+# Built on Linux (Hugging Face Spaces): keep LF line endings even on a Windows checkout
+Dockerfile text eol=lf
+.dockerignore text eol=lf

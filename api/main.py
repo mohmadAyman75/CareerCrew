@@ -8,6 +8,7 @@ Endpoints (the session logic is graph/session.py, run by api/sessions.py):
     GET  /api/health                     {ok, groq_key_configured}
     GET  /api/config                     {poll_interval_ms, max_upload_mb, pdf_available, min_fit_score, critic_pass_threshold}
     POST /api/sessions                   multipart cv_file (.pdf/.docx) + job_text -> 202 session view
+                                         (429 when api.max_running_sessions sessions already run)
     GET  /api/sessions/{id}              session view (api/views.py)
     POST /api/sessions/{id}/answer       JSON answer to the open question -> session view
     GET  /api/sessions/{id}/cv.docx      the tailored CV, generated on demand (contact header added locally)
@@ -24,7 +25,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from agents.profile.tools import strip_contact
-from api.sessions import SessionBusy, SessionNotFound, SessionStore
+from api.sessions import ServerBusy, SessionBusy, SessionNotFound, SessionStore
 from api.views import session_view
 from config import ROOT, load_settings
 from core.env import load_env
@@ -73,7 +74,8 @@ def read_upload(cv_file: UploadFile, max_bytes: int) -> str:
 def create_app(graph=None, background: bool = True, check_groq_key: bool = True) -> FastAPI:
     """The app. Tests pass a graph with stand-in agents, background=False and check_groq_key=False."""
     settings = load_settings("api")
-    store = SessionStore(graph if graph is not None else build_graph(), background=background)
+    store = SessionStore(graph if graph is not None else build_graph(), background=background,
+                         max_running=settings["max_running_sessions"])
     api = APIRouter(prefix="/api")
 
     def view(session_id: str) -> dict:
@@ -108,7 +110,10 @@ def create_app(graph=None, background: bool = True, check_groq_key: bool = True)
         raw_cv = read_upload(cv_file, int(settings["max_upload_mb"] * 1024 * 1024))
         # The contact block (name, email, phone, links) stays in the API: it never reaches an LLM
         cv_text, contact = strip_contact(raw_cv)
-        session_id = store.start(cv_text, contact, job_text)
+        try:
+            session_id = store.start(cv_text, contact, job_text)
+        except ServerBusy as error:
+            raise HTTPException(429, str(error)) from None
         return view(session_id)
 
     @api.get("/sessions/{session_id}")
@@ -123,6 +128,8 @@ def create_app(graph=None, background: bool = True, check_groq_key: bool = True)
             raise HTTPException(404, "Session not found.") from None
         except SessionBusy as error:
             raise HTTPException(409, str(error)) from None
+        except ServerBusy as error:
+            raise HTTPException(429, str(error)) from None
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         return view(session_id)

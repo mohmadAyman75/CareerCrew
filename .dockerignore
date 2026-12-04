@@ -1,0 +1,33 @@
+# Only the app goes into the image (see Dockerfile). Never secrets or real personal data.
+.git
+.gitignore
+.gitattributes
+.claude/
+venv/
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Data: the app reads none of it at runtime; data/private holds real CVs
+data/
+evaluation/
+
+# Not needed to run the app
+tests/
+scripts/
+docs/
+deploy/
+docker-compose.yml
+generate_docs.py
+PROJECT_FULL_DOCUMENTATION.txt
+*.pptx
+*.png
+*.zip
+*.docx
+*.log

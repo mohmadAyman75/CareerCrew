@@ -10,8 +10,9 @@ from fastapi.testclient import TestClient
 import api.main as main
 from agents.profile.tools import strip_contact
 from agents.writer.agent import WriterOutputError
-from api.sessions import RATE_LIMIT_MESSAGE, check_answer, friendly_error
+from api.sessions import RATE_LIMIT_MESSAGE, SERVER_BUSY_MESSAGE, check_answer, friendly_error
 from api.views import stage_of
+from config import load_settings
 from core.llm import LLMConfigurationError, LLMUnavailableError
 from graph.builder import build_graph
 from tests.fakes import fake_agents
@@ -162,6 +163,30 @@ def test_background_session_is_polled_to_the_question():
         time.sleep(0.05)
         view = client.get(f"/api/sessions/{view['session_id']}").json()
     assert view["status"] == "awaiting_answer" and view["question"]["kind"] == "approve"
+
+
+# ---------------- the running-sessions cap (one shared Groq key) ----------------
+
+def test_sessions_past_the_cap_get_429_and_nothing_runs():
+    client = client_for()
+    store = client.app.state.store
+    store.max_running = 1
+    first = start(client).json()["session_id"]           # ran inline, now waits on 'approve'
+    second = start(client).json()["session_id"]          # fine: nothing runs at this moment
+    store.record(first).running = True                    # as if a background step of `first` were running
+
+    busy = start(client)
+    assert busy.status_code == 429 and busy.json()["detail"] == SERVER_BUSY_MESSAGE
+    assert client.post(f"/api/sessions/{second}/answer", json={"approved": True}).status_code == 429
+    assert client.get(f"/api/sessions/{second}").json()["status"] == "awaiting_answer"   # the answer never ran
+
+    store.record(first).running = False                   # the run finished: there is room again
+    assert start(client).status_code == 202
+    assert client.post(f"/api/sessions/{second}/answer", json={"approved": True}).json()["status"] == "completed"
+
+
+def test_the_cap_comes_from_settings(client):
+    assert client.app.state.store.max_running == load_settings("api")["max_running_sessions"]
 
 
 # ---------------- upload checks ----------------

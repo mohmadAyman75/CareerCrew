@@ -36,6 +36,13 @@ class SessionBusy(RuntimeError):
     """The session is running, finished or failed, so it cannot take an answer now (HTTP 409)."""
 
 
+class ServerBusy(RuntimeError):
+    """Too many sessions run at once for the shared Groq key (HTTP 429)."""
+
+
+SERVER_BUSY_MESSAGE = "The server is busy with other sessions. Please try again in a minute."
+
+
 @dataclass
 class SessionRecord:
     contact: ContactBlock
@@ -93,31 +100,44 @@ def friendly_error(error: BaseException) -> str:
 class SessionStore:
     """Every web session of this server process (in memory, like the graph's checkpointer)."""
 
-    def __init__(self, graph, background: bool = True) -> None:
+    def __init__(self, graph, background: bool = True, max_running: int | None = None) -> None:
         self.graph = graph
         self.background = background     # False: run inline (tests), so a request returns the final state
+        self.max_running = max_running   # None = no cap; else ServerBusy past this many running sessions
         self._sessions: dict[str, SessionRecord] = {}
+        self._capacity = threading.Lock()   # check-and-set of `running`, so two requests never both pass the cap
 
     # ---------------- commands ----------------
 
     def start(self, cv_text: str, contact: ContactBlock, job_text: str) -> str:
-        """Start a session in the background; return its id."""
+        """Start a session in the background; return its id. Raise ServerBusy when the cap is reached."""
         session_id = uuid.uuid4().hex
-        record = SessionRecord(contact=contact, running=True)
-        self._sessions[session_id] = record
+        record = SessionRecord(contact=contact)
+        with self._capacity:
+            self._check_capacity()
+            record.running = True
+            self._sessions[session_id] = record
         self._launch(record, lambda: start_session(self.graph, session_id, cv_text, job_text))
         return session_id
 
     def answer(self, session_id: str, answer: dict) -> None:
         """Resume a session that waits on a question. A bad answer raises ValueError (nothing runs)."""
         record = self.record(session_id)
-        with record.lock:
+        with self._capacity, record.lock:
             question = None if record.running or record.error else open_question(self.graph, session_id)
             if question is None:
                 raise SessionBusy(f"Session '{session_id}' is not waiting for an answer")
             check_answer(question.get("kind", ""), answer)
+            self._check_capacity()
             record.running = True
         self._launch(record, lambda: answer_question(self.graph, session_id, answer))
+
+    def _check_capacity(self) -> None:
+        """Raise ServerBusy if max_running sessions already run (call with self._capacity held)."""
+        if self.max_running is None:
+            return
+        if sum(record.running for record in self._sessions.values()) >= self.max_running:
+            raise ServerBusy(SERVER_BUSY_MESSAGE)
 
     # ---------------- queries ----------------
 

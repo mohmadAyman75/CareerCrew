@@ -146,6 +146,25 @@ python -m scripts.run_session
 python -m scripts.run_session --interactive
 ```
 
+### 4. Deploy for Free (Hugging Face Spaces, no credit card)
+
+The web app runs as one Docker container (`Dockerfile`: FastAPI + LibreOffice for the PDF download) on a free
+Hugging Face Space (2 vCPU, 16 GB RAM). The Space sleeps after 48 h without visitors and wakes on the next visit.
+
+1. Create a free account at [huggingface.co](https://huggingface.co), then Settings → Access Tokens → a **Write** token.
+2. Upload the app (only the code it needs: never `.env` or `data/`):
+
+   ```bash
+   pip install huggingface_hub
+   huggingface-cli login            # paste the Write token (or set HF_TOKEN)
+   python -m scripts.deploy_hf --space <your-hf-username>/careercrew
+   ```
+
+3. On the Space page: Settings → Variables and secrets → **New secret** `GROQ_API_KEY`. The Space rebuilds.
+4. Open `https://<your-hf-username>-careercrew.hf.space/`. Run the same command again to deploy a new version.
+
+Test the same image locally with `docker compose up --build` (http://127.0.0.1:8000/).
+
 ---
 
 ## Contributors

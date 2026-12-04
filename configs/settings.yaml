@@ -15,6 +15,8 @@ api:
   max_upload_mb: 5              # the largest CV file the upload accepts (.pdf or .docx)
   poll_interval_ms: 1500        # how often the UI asks for the session's progress
   export_pdf: true              # offer the .pdf download (needs LibreOffice; hidden if it is missing)
+  max_running_sessions: 2       # sessions that may run at once; more get HTTP 429 "server busy". All sessions
+                                # share one Groq key (8,000 tokens/min per model): 3+ at once hit the rate limit
 
 # ---------------- Session limits ----------------
 session:

@@ -15,6 +15,11 @@ Run: `venv/Scripts/python.exe -m uvicorn api.main:app --port 8000` → http://12
 - A graph run takes minutes, so `start`/`answer` run `graph.session.start_session`/`answer_question` in a daemon
   thread and return at once; the UI polls `GET /api/sessions/{id}` every `api.poll_interval_ms`. No routing in `api/`
 - One shared `build_graph()` (InMemorySaver): sessions are lost on restart (404 → UI asks to start over)
+- Cap: `SessionStore(max_running=api.max_running_sessions)`; a start/answer past it raises `ServerBusy` → 429
+  (check-and-set under one store lock). All sessions share one Groq key (8,000 TPM per model)
+- Deploy: root `Dockerfile` (python:3.10-slim + LibreOffice, uid 1000, uvicorn port 7860, **one worker**: sessions
+  are in memory) → Hugging Face Space (Docker SDK) via `scripts/deploy_hf.py` (allow-list upload, Space card =
+  `deploy/huggingface/README.md`); secret `GROQ_API_KEY`. Local: `docker compose up --build` → :8000
 - Upload: `.pdf`/`.docx` ≤ `api.max_upload_mb` → temp file `cv<suffix>` → `tools.document_parser.load_cv` →
   `agents.profile.tools.strip_contact`. The `ContactBlock` stays in the `SessionRecord` (never graph state, never an LLM)
 - Downloads are built on demand in a temp dir (`generate_resume_docx` + `contact_meta`), streamed, then deleted.
@@ -27,9 +32,9 @@ Run: `venv/Scripts/python.exe -m uvicorn api.main:app --port 8000` → http://12
 |---|---|---|
 | GET | `/api/health` | `{ok, groq_key_configured}` |
 | GET | `/api/config` | `{poll_interval_ms, max_upload_mb, pdf_available, min_fit_score, critic_pass_threshold}` |
-| POST | `/api/sessions` | multipart `cv_file` + `job_text` → 202 view. 400 bad file/empty job/no text, 413 too big, 503 no key |
+| POST | `/api/sessions` | multipart `cv_file` + `job_text` → 202 view. 400 bad file/empty job/no text, 413 too big, 429 busy, 503 no key |
 | GET | `/api/sessions/{id}` | view; 404 unknown |
-| POST | `/api/sessions/{id}/answer` | JSON object → view. 409 not waiting, 422 answer does not fit the question |
+| POST | `/api/sessions/{id}/answer` | JSON object → view. 409 not waiting, 422 answer does not fit the question, 429 busy |
 | GET | `/api/sessions/{id}/cv.docx`, `cv.pdf` | attachment `Tailored_CV.*`; 404 no draft; pdf 503 |
 
 ## Session view

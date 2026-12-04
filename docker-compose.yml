@@ -1,50 +1,10 @@
+# Run the web app in Docker locally (the same image Hugging Face Spaces builds):
+#   docker compose up --build        then open http://127.0.0.1:8000/
+# GROQ_API_KEY is read from .env (copy .env.example).
 services:
-  api:
-    build:
-      context: .
-      dockerfile: docker/api.Dockerfile
-    container_name: careercrew-api
+  careercrew:
+    build: .
     ports:
-      - "8000:8000"
-    environment:
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - ENVIRONMENT=development
-      - LOG_LEVEL=debug
-    volumes:
-      - ./src:/app/src:ro
-      - ./exports:/app/exports
+      - "8000:7860"
+    env_file: .env
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    networks:
-      - careercrew-network
-
-  ui:
-    build:
-      context: .
-      dockerfile: docker/ui.Dockerfile
-    container_name: careercrew-ui
-    ports:
-      - "8501:8501"
-    environment:
-      - API_URL=http://api:8000
-    depends_on:
-      api:
-        condition: service_healthy
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8501/_stcore/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    networks:
-      - careercrew-network
-
-networks:
-  careercrew-network:
-    driver: bridge
