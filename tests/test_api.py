@@ -108,6 +108,15 @@ def test_the_graph_never_sees_the_contact_block(client):
         assert email not in state["cv_text"]
 
 
+def test_a_typed_name_wins_and_never_reaches_the_graph(client):
+    raw = cv_docx_bytes("ENG: Test Person\n" + CV_TEXT)   # a form the name detector misses
+    files = {"cv_file": ("cv.docx", raw, DOCX_TYPE)}
+    view = client.post("/api/sessions", files=files,
+                       data={"job_text": JOB_TEXT, "name": "  Test   Person "}).json()
+    assert view["result"]["contact"]["name"] == "Test Person"
+    assert "test person" not in main_state(client, view["session_id"])["cv_text"].lower()
+
+
 def main_state(client: TestClient, session_id: str) -> dict:
     store = client.app.state.store
     return store.graph.get_state({"configurable": {"thread_id": session_id}}).values

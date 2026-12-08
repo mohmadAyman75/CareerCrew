@@ -144,6 +144,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .textarea:focus { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
 .textarea--job { flex: 1; min-height: 260px; font-size: 14px; }
 .textarea--answer { min-height: 150px; }
+.textarea--line { resize: none; padding: 10px 14px; font-size: 14px; }
+.field__head--sub { margin-top: 16px; }
 
 .input-card__footer {
   display: flex; align-items: center; justify-content: space-between; gap: 20px;

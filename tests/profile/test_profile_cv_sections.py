@@ -1,6 +1,8 @@
 """Tests for section detection and chunk planning."""
 from __future__ import annotations
 
+import pytest
+
 from tests.profile.helpers import sample_clean
 
 from agents.profile.chunking import plan_chunks
@@ -26,6 +28,14 @@ def test_inline_and_decorated_headings():
     assert match_heading("----- WORK EXPERIENCE -----")[0] == "experience"
     assert match_heading("Education:")[0] == "education"
     assert match_heading("Courses & Training")[0] == "certifications"
+
+
+@pytest.mark.parametrize("heading", [
+    "Certifications and Licenses", "CERTIFICATIONS & LICENSES", "Certificates and Licenses", "Licenses & Certificates",
+])
+def test_certifications_and_licenses_headings(heading):
+    assert match_heading(heading)[0] == "certifications"
+    assert kinds(f"EDUCATION\nB.Sc. Computer Science\n{heading}\nCCNA (Cisco)") == ["education", "certifications"]
 
 
 def test_content_lines_are_not_headings():

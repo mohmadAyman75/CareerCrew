@@ -78,6 +78,9 @@ _TITLE_WORDS = {
     "accountant", "lead", "senior", "junior", "resume", "cv", "curriculum", "vitae",
     "profile", "summary", "software", "data", "backend", "frontend", "full", "stack",
     "graduate", "university", "faculty", "college", "technician", "assistant",
+    # Field words that start a job title on the name line ("Mohmad Ayman AI Engineer")
+    "ai", "ml", "machine", "learning", "devops", "cloud", "mobile", "web", "qa", "ui", "ux",
+    "network", "security", "computer", "nlp", "it",
 }
 _LOCATION_VOCAB = {
     "cairo", "giza", "alexandria", "mansoura", "tanta", "assiut", "asyut", "luxor",
@@ -267,10 +270,26 @@ def _process_header_line(line: str, contact: ContactBlock, budget: list[int]) ->
             contact.name = part
         elif _looks_like_address(part):
             contact.address = _join(contact.address, part)
+        elif budget[0] > 0 and contact.name is None and (split := _leading_name(part)):
+            contact.name, title = split
+            kept.append(title)   # the job title stays: it is not contact data
         elif part:
             kept.append(part)
         budget[0] -= 1
     return " | ".join(kept)
+
+
+def _leading_name(part: str) -> tuple[str, str] | None:
+    """Split "Name, Title" or "Name Title" (name and job title on one line) into (name, title)."""
+    head, comma, tail = part.partition(",")
+    if comma and tail.strip() and _looks_like_name(head):
+        return head.strip(), tail.strip()
+    words = part.split()
+    for index, word in enumerate(words):
+        if word.lower().strip(".,") in _TITLE_WORDS:
+            name = " ".join(words[:index])
+            return (name, " ".join(words[index:])) if _looks_like_name(name) else None
+    return None
 
 
 def _join(current: str | None, new: str) -> str:
@@ -308,13 +327,24 @@ def split_contact_block(text: str) -> tuple[str, ContactBlock]:
         else:
             out.append(line)
 
+    clean = "\n".join(out)
     if contact.name:  # page headers/footers repeat the name on every page
-        contact.name = " " .join(contact.name.split())
-        pattern = re.compile(re.escape(contact.name), re.IGNORECASE)
-        out = [pattern.sub("", line).strip(" |-–—") if pattern.search(line) else line for line in out]
-
-    clean = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+        contact.name = " ".join(contact.name.split())
+        clean = remove_name(clean, contact.name)
+    clean = re.sub(r"\n{3,}", "\n\n", clean).strip()
     return clean, contact
+
+
+def remove_name(text: str, name: str) -> str:
+    """Remove every occurrence of ``name`` (any case) from ``text``, tidying the lines it was on."""
+    name = " ".join(name.split())
+    if not name:
+        return text
+    pattern = re.compile(re.escape(name), re.IGNORECASE)
+    return "\n".join(
+        pattern.sub("", line).strip(" |-–—") if pattern.search(line) else line
+        for line in text.splitlines()
+    )
 
 
 def find_contact_tokens(text: str) -> list[str]:

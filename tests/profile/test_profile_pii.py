@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.profile.helpers import sample_raw
 
-from tools.pii import ContactBlock, find_contact_tokens, redact_pii, split_contact_block
+from tools.pii import ContactBlock, find_contact_tokens, redact_pii, remove_name, split_contact_block
 
 
 def test_sample_cv_contact_block_is_split_off():
@@ -90,6 +92,31 @@ def test_ordinary_bullets_are_not_mistaken_for_sensitive_labels():
 def test_title_lines_are_not_taken_for_a_name():
     _, contact = split_contact_block("Software Engineer\nSenior Backend Developer\n\nSKILLS\nPython")
     assert contact.name is None
+
+
+@pytest.mark.parametrize("header", [
+    "Mohmad Ayman AI Engineer",
+    "MOHMAD AYMAN    AI ENGINEER",
+    "Mohmad Ayman, AI Engineer",
+    "Mohmad Ayman | AI Engineer",
+    "Cairo, Egypt\nMohmad Ayman Machine Learning Engineer",
+])
+def test_name_and_job_title_on_one_line(header):
+    clean, contact = split_contact_block(header + "\nme@mail.com\n\nSKILLS\nPython")
+    assert contact.name.lower() == "mohmad ayman"
+    assert "mohmad" not in clean.lower()
+    assert "engineer" in clean.splitlines()[0].lower()   # the job title stays for the LLM
+
+
+def test_a_place_before_a_comma_is_an_address_not_a_name():
+    _, contact = split_contact_block("New Cairo, Egypt\nSara Ali\n\nSKILLS\nPython")
+    assert (contact.name, contact.address) == ("Sara Ali", "New Cairo, Egypt")
+
+
+def test_remove_name_drops_every_occurrence():
+    text = "SARA ALI | Data Analyst\nSKILLS\nPython\nsara ali - Page 2"
+    assert remove_name(text, "  Sara   Ali ") == "Data Analyst\nSKILLS\nPython\nPage 2"
+    assert remove_name(text, "  ") == text
 
 
 def test_redact_pii_for_logs():

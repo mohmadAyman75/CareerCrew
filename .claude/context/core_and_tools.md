@@ -44,7 +44,7 @@ supports_reasoning_effort(model_id) / is_rate_limited(error) / is_bad_output(err
 ## tools/
 - `document_parser`: `load_cv(path)` (.pdf adds `--- Page N ---` lines; .docx paragraphs + table cells; .txt), `load_job(path)` (.txt). `cv_sections`: `detect_sections(text)
   -> list[Section(kind, heading, body, start_line, end_line)]`, kinds `header|summary|experience|projects|education|skills|certifications|other`
-- `pii`: `split_contact_block(text) -> (clean_text, ContactBlock)`, `find_contact_tokens(text)`, `redact_pii(text, *, names=())` (logs);
+- `pii`: `split_contact_block(text) -> (clean_text, ContactBlock)` (name also found as "Name Title"/"Name, Title"), `remove_name(text, name)`, `find_contact_tokens(text)`, `redact_pii(text, *, names=())` (logs);
   `ContactBlock(name, emails, phones, address, links, removed_sensitive)`, `.to_dict/.from_dict/.save(path)` (0600 JSON)`/.load(path)`
 - `docx_export`: `generate_resume_docx(resume, output_path, profile_meta=None, include_source_tags=False, font_name="Arial") -> Path`
   (alias `export_to_docx`; `contact_meta(ContactBlock)` → its `profile_meta`; template constants + section order in the module docstring), `convert_docx_to_pdf(docx_path, output_dir=None,

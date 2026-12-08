@@ -41,7 +41,7 @@ agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 
 
 ## Commands (run from repo root)
 ```bash
-venv/Scripts/python.exe -m pytest -q                                    # all tests (461 passing)
+venv/Scripts/python.exe -m pytest -q                                    # all tests (479 passing)
 venv/Scripts/python.exe -m pytest -q tests/profile                      # one agent: also tests/test_job_intel.py, tests/test_writer.py,
                                                                         #   tests/test_critic.py, tests/test_interview_agent.py tests/test_interview_graph.py
 venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py           # full sessions, all five agents real, LLM stubbed

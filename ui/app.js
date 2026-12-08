@@ -33,7 +33,8 @@
     config: { poll_interval_ms: 1500, max_upload_mb: 5, pdf_available: false, min_fit_score: 40, critic_pass_threshold: 75 },
     file: null,
     jobText: "",
-    session: null,           // the last session view from the API
+    name: "",                // optional: used when the name can't be read from the CV
+    session: null,          // the last session view from the API
     error: null,             // {title, message} shown in ERROR
     renderedQuestion: null,  // key of the question card on screen (so polling never wipes a typed answer)
     busy: false,             // an answer is being sent
@@ -95,10 +96,11 @@
     },
     config: () => api.request("/api/config"),
     health: () => api.request("/api/health"),
-    start(file, jobText) {
+    start(file, jobText, name) {
       const form = new FormData();
       form.append("cv_file", file);
       form.append("job_text", jobText);
+      form.append("name", name || "");
       return api.request("/api/sessions", { method: "POST", body: form });
     },
     session: (id) => api.request(`/api/sessions/${encodeURIComponent(id)}`),
@@ -165,9 +167,9 @@
   function startOver({ keepInputs = true } = {}) {
     poller.stop();
     const patch = { session: null, error: null, renderedQuestion: null, busy: false };
-    if (!keepInputs) Object.assign(patch, { file: null, jobText: "" });
+    if (!keepInputs) Object.assign(patch, { file: null, jobText: "", name: "" });
     transition(UI.IDLE, patch);
-    if (!keepInputs) { $("job-input").value = ""; $("cv-input").value = ""; }
+    if (!keepInputs) { $("job-input").value = ""; $("cv-input").value = ""; $("name-input").value = ""; }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -589,7 +591,7 @@
     const btn = $("analyze-btn");
     setLoading(btn, true);
     try {
-      const view = await api.start(store.file, store.jobText);
+      const view = await api.start(store.file, store.jobText, store.name.trim());
       setLoading(btn, false);
       store.session = null;
       transition(UI.RUNNING, { session: view, error: null });
@@ -619,6 +621,7 @@
 
     $("file-remove").addEventListener("click", () => { store.file = null; fileInput.value = ""; render(); });
     $("job-input").addEventListener("input", (e) => { store.jobText = e.target.value; views.input(); });
+    $("name-input").addEventListener("input", (e) => { store.name = e.target.value; });
     $("input-form").addEventListener("submit", submit);
     $("cancel-btn").addEventListener("click", () => {
       if (store.ui === UI.RUNNING && !window.confirm("Leave this session? Its progress will be lost.")) return;

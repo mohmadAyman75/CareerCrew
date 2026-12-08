@@ -21,9 +21,9 @@ Run: `venv/Scripts/python.exe -m uvicorn api.main:app --port 8000` → http://12
   (LibreOffice) + `requirements.txt`, then `app.py` = uvicorn :7860, **one worker**, no Gradio UI. `scripts/deploy_hf.py`
   uploads an allow-list, card `deploy/huggingface/README.md`, sets the hardware. Secret `GROQ_API_KEY`
 - Upload: `.pdf`/`.docx` ≤ `api.max_upload_mb` → temp file `cv<suffix>` → `tools.document_parser.load_cv` →
-  `agents.profile.tools.strip_contact`. The `ContactBlock` stays in the `SessionRecord` (never graph state, never an LLM)
-- Downloads are built on demand in a temp dir (`generate_resume_docx` + `contact_meta`), streamed, then deleted.
-  PDF only if `api.export_pdf` and LibreOffice is found, else 503
+  `agents.profile.tools.strip_contact`. The `ContactBlock` stays in the `SessionRecord` (never graph state, never an LLM);
+  a typed `name` (≤ 100 chars) replaces `contact.name` and is cut from the CV text (`remove_name`)
+- Downloads: built on demand in a temp dir (`generate_resume_docx` + `contact_meta`), streamed, deleted. PDF only if `api.export_pdf` + LibreOffice, else 503
 - Errors raised by agents (`ProfileExtractionError`, `WriterOutputError`, `LLMError` family, anything else) are caught
   in the thread → `status: "error"` + `friendly_error` text (429 anywhere in the cause chain → rate-limit message)
 
@@ -32,7 +32,7 @@ Run: `venv/Scripts/python.exe -m uvicorn api.main:app --port 8000` → http://12
 |---|---|---|
 | GET | `/api/health` | `{ok, groq_key_configured}` |
 | GET | `/api/config` | `{poll_interval_ms, max_upload_mb, pdf_available, min_fit_score, critic_pass_threshold}` |
-| POST | `/api/sessions` | multipart `cv_file` + `job_text` → 202 view. 400 bad file/empty job/no text, 413 too big, 429 busy, 503 no key |
+| POST | `/api/sessions` | multipart `cv_file` + `job_text` (+ optional `name`) → 202 view. 400 bad file/empty job/no text, 413 too big, 429 busy, 503 no key |
 | GET | `/api/sessions/{id}` | view; 404 unknown |
 | POST | `/api/sessions/{id}/answer` | JSON object → view. 409 not waiting, 422 answer does not fit the question, 429 busy |
 | GET | `/api/sessions/{id}/cv.docx`, `cv.pdf` | attachment `Tailored_CV.*`; 404 no draft; pdf 503 |

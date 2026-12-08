@@ -7,7 +7,7 @@ Run it from the project root:
 Endpoints (the session logic is graph/session.py, run by api/sessions.py):
     GET  /api/health                     {ok, groq_key_configured}
     GET  /api/config                     {poll_interval_ms, max_upload_mb, pdf_available, min_fit_score, critic_pass_threshold}
-    POST /api/sessions                   multipart cv_file (.pdf/.docx) + job_text -> 202 session view
+    POST /api/sessions                   multipart cv_file (.pdf/.docx) + job_text [+ name] -> 202 session view
                                          (429 when api.max_running_sessions sessions already run)
     GET  /api/sessions/{id}              session view (api/views.py)
     POST /api/sessions/{id}/answer       JSON answer to the open question -> session view
@@ -33,11 +33,13 @@ from core.llm import LLMConfigurationError, require_groq_key
 from graph.builder import build_graph
 from tools.docx_export import contact_meta, convert_docx_to_pdf, find_libreoffice_binary, generate_resume_docx
 from tools.document_parser import load_cv
+from tools.pii import remove_name
 
 logger = logging.getLogger(__name__)
 
 UI_DIR = ROOT / "ui"
 UPLOAD_SUFFIXES = (".pdf", ".docx")
+MAX_NAME_CHARS = 100   # the optional "Your name" form field
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOWNLOAD_NAME = "Tailored_CV"
 
@@ -99,7 +101,7 @@ def create_app(graph=None, background: bool = True, check_groq_key: bool = True)
                 "critic_pass_threshold": session["critic_pass_threshold"]}
 
     @api.post("/sessions", status_code=202)
-    def create_session(cv_file: UploadFile = File(...), job_text: str = Form("")) -> dict:
+    def create_session(cv_file: UploadFile = File(...), job_text: str = Form(""), name: str = Form("")) -> dict:
         if not job_text.strip():
             raise HTTPException(400, "Paste the job description.")
         if check_groq_key:
@@ -110,6 +112,10 @@ def create_app(graph=None, background: bool = True, check_groq_key: bool = True)
         raw_cv = read_upload(cv_file, int(settings["max_upload_mb"] * 1024 * 1024))
         # The contact block (name, email, phone, links) stays in the API: it never reaches an LLM
         cv_text, contact = strip_contact(raw_cv)
+        typed_name = " ".join(name.split())[:MAX_NAME_CHARS]
+        if typed_name:   # the user's own name wins over the detected one, and is kept out of the LLM text too
+            contact.name = typed_name
+            cv_text = remove_name(cv_text, typed_name)
         try:
             session_id = store.start(cv_text, contact, job_text)
         except ServerBusy as error:

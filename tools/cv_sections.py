@@ -53,6 +53,8 @@ _ALIASES: dict[SectionKind, tuple[str, ...]] = {
         "licenses and certifications", "courses", "training courses",
         "courses and certifications", "professional development", "online courses",
         "courses and training", "training and courses", "certificates and courses",
+        "certifications and licenses", "certificates and licenses", "licenses and certificates",
+        "certifications and courses",
     ),
     "other": (
         "languages", "interests", "hobbies", "awards", "honors", "achievements",
