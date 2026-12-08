@@ -49,7 +49,7 @@ venv/Scripts/python.exe -m pytest -q tests/test_router.py tests/test_phase.py te
 venv/Scripts/python.exe -m scripts.run_session                          # full session, real agents (Groq); --interactive
                                                                         #   saves the tailored CV to data/private/output/ (.docx/.pdf)
 venv/Scripts/python.exe -m uvicorn api.main:app --port 8000            # web app: UI at http://127.0.0.1:8000/, API at /api
-venv/Scripts/python.exe -m scripts.deploy_hf --space <user>/careercrew # deploy to a free HF Space (Docker); see api_and_ui.md
+venv/Scripts/python.exe -m scripts.deploy_hf --space <user>/careercrew # deploy to a free HF Space (Gradio SDK, runs app.py)
 venv/Scripts/python.exe -m scripts.run_profile --fake                   # or --parse-only --show-text (no LLM)
 venv/Scripts/python.exe -m scripts.run_eval                             # Critic eval, 40 cases (--mode critic = real Groq)
 venv/Scripts/python.exe -m scripts.explain_fit                          # why a CV got its fit score (--from-cache: no LLM)

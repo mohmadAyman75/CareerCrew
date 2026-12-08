@@ -1,5 +1,9 @@
 """
-deploy_hf.py  —  publish the web app to a Hugging Face Space (Docker SDK, free CPU, no credit card).
+deploy_hf.py  —  publish the web app to a Hugging Face Space (Gradio SDK, free CPU, no credit card).
+
+Docker Spaces need billing, so the Space uses the Gradio SDK: it apt-installs packages.txt (LibreOffice),
+pip-installs requirements.txt (plus gradio==sdk_version from the card), then runs app.py, which serves our
+FastAPI app and web UI on port 7860 (no Gradio interface).
 
 Copies ONLY the files the app needs to run (ALLOW below) into a staging folder, adds the Space card
 (deploy/huggingface/README.md as README.md), then uploads them as one commit. Files of an earlier upload
@@ -8,7 +12,7 @@ that are gone now are deleted on the Space. Never uploaded: .env, data/ (real CV
 One-time setup:
     1. A free account at https://huggingface.co -> Settings -> Access Tokens -> a "Write" token
     2. venv/Scripts/python.exe -m pip install huggingface_hub        (deploy only: not in requirements.txt)
-    3. set the token: HF_TOKEN=<token> in the environment, or run `huggingface-cli login` once
+    3. set the token: HF_TOKEN=<token> in the environment, or run `hf auth login` once
 
 Run it from the project root:
     python -m scripts.deploy_hf --space <hf-username>/careercrew
@@ -27,11 +31,14 @@ from config import ROOT
 
 SPACE_CARD = ROOT / "deploy" / "huggingface" / "README.md"
 ALLOW_DIRS = ("agents", "api", "core", "graph", "observability", "schemas", "tools", "configs", "ui")
-ALLOW_FILES = ("config.py", "requirements.txt", "Dockerfile", ".dockerignore")
+ALLOW_FILES = ("app.py", "config.py", "requirements.txt", "packages.txt")
 SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".log"}
 # The Space's own files we never delete (its .gitattributes came with the repo)
 KEEP_ON_SPACE = (".gitattributes",)
+# Free hardware. Never ZeroGPU: a ZeroGPU Space without a @spaces.GPU function is stopped at startup
+# ("No @spaces.GPU function detected"), and the app needs no GPU (the LLMs run on Groq)
+FREE_HARDWARE = "cpu-basic"
 
 
 def collect_files() -> list[Path]:
@@ -58,6 +65,17 @@ def stage(files: list[Path], folder: Path) -> None:
     shutil.copy2(SPACE_CARD, folder / "README.md")
 
 
+def ensure_cpu_basic(api, space_id: str) -> bool:
+    """Move the Space to free CPU hardware if it asks for anything else. True if it was changed."""
+    runtime = api.get_space_runtime(space_id)
+    current = runtime.requested_hardware or runtime.hardware
+    if current == FREE_HARDWARE:
+        return False
+    api.request_space_hardware(space_id, FREE_HARDWARE)
+    print(f"Hardware: {getattr(current, 'value', current)} -> {FREE_HARDWARE} (free)")
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Publish CareerCrew to a Hugging Face Space.")
     parser.add_argument("--space", required=True, help="the Space id, <hf-username>/<space-name>")
@@ -78,7 +96,9 @@ def main() -> None:
         sys.exit("Install the deploy tool first: venv/Scripts/python.exe -m pip install huggingface_hub")
 
     api = HfApi()
-    url = api.create_repo(args.space, repo_type="space", space_sdk="docker", private=args.private, exist_ok=True)
+    url = api.create_repo(args.space, repo_type="space", space_sdk="gradio", space_hardware=FREE_HARDWARE,
+                          private=args.private, exist_ok=True)
+    ensure_cpu_basic(api, args.space)
     stale = [path for path in api.list_repo_files(args.space, repo_type="space") if path not in KEEP_ON_SPACE]
     with tempfile.TemporaryDirectory(prefix="careercrew-deploy-") as folder:
         stage(files, Path(folder))

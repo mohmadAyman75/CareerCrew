@@ -17,9 +17,9 @@ Run: `venv/Scripts/python.exe -m uvicorn api.main:app --port 8000` → http://12
 - One shared `build_graph()` (InMemorySaver): sessions are lost on restart (404 → UI asks to start over)
 - Cap: `SessionStore(max_running=api.max_running_sessions)`; a start/answer past it raises `ServerBusy` → 429
   (check-and-set under one store lock). All sessions share one Groq key (8,000 TPM per model)
-- Deploy: root `Dockerfile` (python:3.10-slim + LibreOffice, uid 1000, uvicorn port 7860, **one worker**: sessions
-  are in memory) → Hugging Face Space (Docker SDK) via `scripts/deploy_hf.py` (allow-list upload, Space card =
-  `deploy/huggingface/README.md`); secret `GROQ_API_KEY`. Local: `docker compose up --build` → :8000
+- Deploy: free HF Space, **Gradio SDK**, hardware `cpu-basic` (ZeroGPU kills an app with no `@spaces.GPU`): `packages.txt`
+  (LibreOffice) + `requirements.txt`, then `app.py` = uvicorn :7860, **one worker**, no Gradio UI. `scripts/deploy_hf.py`
+  uploads an allow-list, card `deploy/huggingface/README.md`, sets the hardware. Secret `GROQ_API_KEY`
 - Upload: `.pdf`/`.docx` ≤ `api.max_upload_mb` → temp file `cv<suffix>` → `tools.document_parser.load_cv` →
   `agents.profile.tools.strip_contact`. The `ContactBlock` stays in the `SessionRecord` (never graph state, never an LLM)
 - Downloads are built on demand in a temp dir (`generate_resume_docx` + `contact_meta`), streamed, then deleted.

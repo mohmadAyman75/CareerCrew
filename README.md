@@ -60,11 +60,10 @@ CareerCrew/
 ├── data/
 │   ├── samples/                     # Synthetic CV and sample job descriptions
 │   └── eval/adversarial/cases.json  # 40 labeled fabrication cases for the Critic eval
-├── docker/
-│   ├── api.Dockerfile               # Multi-stage API build with headless LibreOffice
-│   └── ui.Dockerfile                # Multi-stage Streamlit UI build
-├── docker-compose.yml               # Local development orchestration
-├── docker-compose.prod.yml          # Production orchestration with resource limits
+├── app.py                           # Hugging Face Space entry point: runs api.main:app on port 7860
+├── packages.txt                     # apt packages for the Space (LibreOffice for the PDF download)
+├── deploy/huggingface/README.md     # The Space card (uploaded as the Space's README.md)
+├── Dockerfile, docker-compose.yml   # Run the app in Docker locally (FastAPI + headless LibreOffice)
 ├── evaluation/                      # Evaluation harness and benchmark datasets
 ├── graph/
 │   ├── builder.py                   # LangGraph StateGraph builder
@@ -148,22 +147,26 @@ python -m scripts.run_session --interactive
 
 ### 4. Deploy for Free (Hugging Face Spaces, no credit card)
 
-The web app runs as one Docker container (`Dockerfile`: FastAPI + LibreOffice for the PDF download) on a free
-Hugging Face Space (2 vCPU, 16 GB RAM). The Space sleeps after 48 h without visitors and wakes on the next visit.
+The web app runs on a free Hugging Face Space with the **Gradio SDK** (Docker Spaces need billing). The Space
+installs `packages.txt` (LibreOffice, for the PDF download) and `requirements.txt`, then runs `app.py`, which serves
+the same FastAPI app and web UI on port 7860. The Space sleeps after 48 h without visitors and wakes on the next visit.
 
 1. Create a free account at [huggingface.co](https://huggingface.co), then Settings → Access Tokens → a **Write** token.
+   Create a Space with the **Gradio** SDK (Blank template) and **CPU basic (free)** hardware, not ZeroGPU: ZeroGPU
+   stops any app without a GPU function. The deploy script creates the Space or switches it to CPU basic for you.
 2. Upload the app (only the code it needs: never `.env` or `data/`):
 
    ```bash
    pip install huggingface_hub
-   huggingface-cli login            # paste the Write token (or set HF_TOKEN)
+   hf auth login                    # paste the Write token (or set HF_TOKEN)
    python -m scripts.deploy_hf --space <your-hf-username>/careercrew
    ```
 
 3. On the Space page: Settings → Variables and secrets → **New secret** `GROQ_API_KEY`. The Space rebuilds.
 4. Open `https://<your-hf-username>-careercrew.hf.space/`. Run the same command again to deploy a new version.
 
-Test the same image locally with `docker compose up --build` (http://127.0.0.1:8000/).
+Run the Space's entry point locally with `python app.py` (http://127.0.0.1:7860/), or in Docker with
+`docker compose up --build` (http://127.0.0.1:8000/).
 
 ---
 

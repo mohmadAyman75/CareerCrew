@@ -3,8 +3,10 @@ title: CareerCrew
 emoji: 🧭
 colorFrom: blue
 colorTo: indigo
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: 6.33.0
+python_version: "3.10"
+app_file: app.py
 pinned: false
 short_description: Tailor your CV to a job post, then practice the interview
 ---
@@ -21,3 +23,4 @@ Download the tailored CV as .docx or .pdf.
 - Free demo: a few sessions can run at once. If the server is busy, wait a minute and try again.
 
 This file is the Space card. It is uploaded by `scripts/deploy_hf.py` from `deploy/huggingface/README.md`.
+`app.py` runs the project's FastAPI app on port 7860; `packages.txt` installs LibreOffice for the PDF download.
