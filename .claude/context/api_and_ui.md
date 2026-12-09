@@ -17,9 +17,9 @@ Run: `venv/Scripts/python.exe -m uvicorn api.main:app --port 8000` → http://12
 - One shared `build_graph()` (InMemorySaver): sessions are lost on restart (404 → UI asks to start over)
 - Cap: `SessionStore(max_running=api.max_running_sessions)`; a start/answer past it raises `ServerBusy` → 429
   (check-and-set under one store lock). All sessions share one Groq key (8,000 TPM per model)
-- Deploy: free HF Space, **Gradio SDK**, hardware `cpu-basic` (ZeroGPU kills an app with no `@spaces.GPU`): `packages.txt`
-  (LibreOffice) + `requirements.txt`, then `app.py` = uvicorn :7860, **one worker**, no Gradio UI. `scripts/deploy_hf.py`
-  uploads an allow-list, card `deploy/huggingface/README.md`, sets the hardware. Secret `GROQ_API_KEY`
+- Deploy: free **Render** web service (`render.yaml` Blueprint: `runtime: docker`, `plan: free`, branch `feat/web-app`,
+  health `/api/health`, `GROQ_API_KEY` `sync: false`). Dockerfile CMD listens on `$PORT` (default 7860), one worker.
+  HF Space (`app.py` + `packages.txt` + `scripts/deploy_hf.py`, Gradio SDK, cpu-basic) needs a paid HF plan now
 - Upload: `.pdf`/`.docx` ≤ `api.max_upload_mb` → temp file `cv<suffix>` → `tools.document_parser.load_cv` →
   `agents.profile.tools.strip_contact`. The `ContactBlock` stays in the `SessionRecord` (never graph state, never an LLM);
   a typed `name` (≤ 100 chars) replaces `contact.name` and is cut from the CV text (`remove_name`)

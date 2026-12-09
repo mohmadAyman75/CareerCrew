@@ -56,3 +56,35 @@ def test_a_zerogpu_space_is_moved_to_free_cpu():
 def test_a_cpu_basic_space_is_left_alone():
     api = FakeHfApi(hardware="cpu-basic", requested="cpu-basic")
     assert ensure_cpu_basic(api, "user/space") is False and api.requests == []
+
+
+# ---------------- Render (the live app): render.yaml + Dockerfile ----------------
+
+def _render_service() -> dict:
+    blueprint = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
+    [service] = blueprint["services"]
+    return service
+
+
+def test_render_blueprint_is_one_free_docker_web_service():
+    service = _render_service()
+    assert service["type"] == "web" and service["runtime"] == "docker" and service["plan"] == "free"
+    assert (ROOT / service["dockerfilePath"]).is_file()
+
+
+def test_render_health_check_is_a_real_route():
+    from fastapi.testclient import TestClient
+
+    response = TestClient(api.main.app).get(_render_service()["healthCheckPath"])
+    assert response.status_code == 200 and response.json()["ok"] is True
+
+
+def test_render_asks_for_the_groq_key_instead_of_storing_it():
+    env = {item["key"]: item for item in _render_service()["envVars"]}
+    assert env["GROQ_API_KEY"] == {"key": "GROQ_API_KEY", "sync": False}
+    assert not [item for item in env.values() if "value" in item]
+
+
+def test_dockerfile_listens_on_the_port_render_gives():
+    cmd = [line for line in (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines() if line.startswith("CMD ")]
+    assert len(cmd) == 1 and "${PORT:-7860}" in cmd[0] and "--workers 1" in cmd[0]

@@ -63,7 +63,8 @@ CareerCrew/
 ├── app.py                           # Hugging Face Space entry point: runs api.main:app on port 7860
 ├── packages.txt                     # apt packages for the Space (LibreOffice for the PDF download)
 ├── deploy/huggingface/README.md     # The Space card (uploaded as the Space's README.md)
-├── Dockerfile, docker-compose.yml   # Run the app in Docker locally (FastAPI + headless LibreOffice)
+├── Dockerfile, docker-compose.yml   # The app image (FastAPI + headless LibreOffice): Render and local Docker
+├── render.yaml                      # Render Blueprint: the free web service the live app runs on
 ├── evaluation/                      # Evaluation harness and benchmark datasets
 ├── graph/
 │   ├── builder.py                   # LangGraph StateGraph builder
@@ -145,25 +146,36 @@ python -m scripts.run_session
 python -m scripts.run_session --interactive
 ```
 
-### 4. Deploy for Free (Hugging Face Spaces, no credit card)
+### 4. Deploy for Free (Render, no credit card)
 
-The web app runs on a free Hugging Face Space with the **Gradio SDK** (Docker Spaces need billing). The Space
-installs `packages.txt` (LibreOffice, for the PDF download) and `requirements.txt`, then runs `app.py`, which serves
-the same FastAPI app and web UI on port 7860. The Space sleeps after 48 h without visitors and wakes on the next visit.
+The web app runs as a free **Render** web service, built from the `Dockerfile` (LibreOffice included, for the PDF
+download). `render.yaml` describes the service: free plan, health check `/api/health`, auto-deploy on every push to
+the `feat/web-app` branch. Free tier: 512 MB RAM, 750 hours a month; the service sleeps after 15 minutes without
+visitors and the next visit wakes it in about a minute (sessions live in memory, so a sleep loses them).
 
-1. Create a free account at [huggingface.co](https://huggingface.co), then Settings → Access Tokens → a **Write** token.
-   Create a Space with the **Gradio** SDK (Blank template) and **CPU basic (free)** hardware, not ZeroGPU: ZeroGPU
-   stops any app without a GPU function. The deploy script creates the Space or switches it to CPU basic for you.
-2. Upload the app (only the code it needs: never `.env` or `data/`):
+1. Sign up at [render.com](https://render.com) with **Sign up with GitHub** (no card needed).
+2. Dashboard → **New → Blueprint** → pick this repository. Render reads `render.yaml`.
+3. When it asks for `GROQ_API_KEY`, paste your key, then **Apply**. The first build takes 5-10 minutes.
+4. Open `https://careercrew-<id>.onrender.com/`. Every push to the branch deploys a new version.
 
-   ```bash
-   pip install huggingface_hub
-   hf auth login                    # paste the Write token (or set HF_TOKEN)
-   python -m scripts.deploy_hf --space <your-hf-username>/careercrew
-   ```
+Keep it awake (optional, still free): make an account at [cron-job.org](https://cron-job.org), create a job that
+GETs `https://careercrew-<id>.onrender.com/api/health` **every 10 minutes**, and enable it. 750 free hours cover a
+whole month of uptime.
 
-3. On the Space page: Settings → Variables and secrets → **New secret** `GROQ_API_KEY`. The Space rebuilds.
-4. Open `https://<your-hf-username>-careercrew.hf.space/`. Run the same command again to deploy a new version.
+#### Hugging Face Spaces (paid HF plan only)
+
+Hugging Face now requires a paid plan to create Gradio or Docker Spaces, so this path is kept for accounts that have
+one. The Space uses the **Gradio SDK** on **CPU basic** (not ZeroGPU: it stops any app without a GPU function): it
+installs `packages.txt` and `requirements.txt`, then runs `app.py`, which serves the same FastAPI app on port 7860.
+
+```bash
+pip install huggingface_hub
+hf auth login                    # paste a Write token (or set HF_TOKEN)
+python -m scripts.deploy_hf --space <your-hf-username>/careercrew
+```
+
+Then Space Settings → Variables and secrets → **New secret** `GROQ_API_KEY`, and open
+`https://<your-hf-username>-careercrew.hf.space/`.
 
 Run the Space's entry point locally with `python app.py` (http://127.0.0.1:7860/), or in Docker with
 `docker compose up --build` (http://127.0.0.1:8000/).

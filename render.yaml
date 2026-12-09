@@ -1,0 +1,16 @@
+# Render Blueprint: the CareerCrew web app as one free web service (no credit card).
+# Render builds the Dockerfile and runs it; the app listens on $PORT (see the Dockerfile CMD).
+# Dashboard -> New -> Blueprint -> this repo. GROQ_API_KEY (sync: false) is typed in the dashboard, never stored in git.
+# Free tier: 512 MB RAM, sleeps after 15 min without visitors (sessions are in memory, so they are lost then).
+services:
+  - type: web
+    name: careercrew
+    runtime: docker
+    plan: free
+    branch: feat/web-app
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false

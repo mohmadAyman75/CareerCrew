@@ -41,7 +41,7 @@ agents over one shared `GraphState`. LLMs are Groq models via LangChain. Python 
 
 ## Commands (run from repo root)
 ```bash
-venv/Scripts/python.exe -m pytest -q                                    # all tests (479 passing)
+venv/Scripts/python.exe -m pytest -q                                    # all tests (483 passing)
 venv/Scripts/python.exe -m pytest -q tests/profile                      # one agent: also tests/test_job_intel.py, tests/test_writer.py,
                                                                         #   tests/test_critic.py, tests/test_interview_agent.py tests/test_interview_graph.py
 venv/Scripts/python.exe -m pytest -q tests/test_real_graph.py           # full sessions, all five agents real, LLM stubbed
@@ -49,7 +49,7 @@ venv/Scripts/python.exe -m pytest -q tests/test_router.py tests/test_phase.py te
 venv/Scripts/python.exe -m scripts.run_session                          # full session, real agents (Groq); --interactive
                                                                         #   saves the tailored CV to data/private/output/ (.docx/.pdf)
 venv/Scripts/python.exe -m uvicorn api.main:app --port 8000            # web app: UI at http://127.0.0.1:8000/, API at /api
-venv/Scripts/python.exe -m scripts.deploy_hf --space <user>/careercrew # deploy to a free HF Space (Gradio SDK, runs app.py)
+venv/Scripts/python.exe -m scripts.deploy_hf --space <user>/careercrew # HF Space (needs a paid HF plan); live app = Render (render.yaml)
 venv/Scripts/python.exe -m scripts.run_profile --fake                   # or --parse-only --show-text (no LLM)
 venv/Scripts/python.exe -m scripts.run_eval                             # Critic eval, 40 cases (--mode critic = real Groq)
 venv/Scripts/python.exe -m scripts.explain_fit                          # why a CV got its fit score (--from-cache: no LLM)
@@ -71,8 +71,9 @@ venv/Scripts/python.exe -m scripts.explain_fit                          # why a 
 ## Open issues (details in `agents_contracts.md` → Writer / Profile)
 - Uncaught by the graph (the web API catches them in `api/sessions.py`, `status: "error"`; scripts exit): Profile
   `ProfileExtractionError`/`LLMConfigurationError`, Writer `WriterOutputError`, Job Intel `LLMUnavailableError`, any Groq error.
-  Web sessions live in memory: a server restart loses them (SQLite checkpointer not written yet). The public HF Space
-  shares one Groq key: `api.max_running_sessions` caps concurrent runs (429), no per-user quota or session expiry
+  Web sessions live in memory: a server restart loses them (SQLite checkpointer not written yet). Render free sleeps
+  after 15 min idle (sessions lost) and has 512 MB RAM. The public app shares one Groq key: `api.max_running_sessions`
+  caps concurrent runs (429), no per-user quota or session expiry
 - Free tier = 8,000 tokens/min per model, counted as prompt + `max_completion_tokens` (Critic ~3,900 + 3,500). Critic call
   (~6,500 used) is over the 6,000 budget; Job Intel output varies run to run. The ESCO part of `tools/skill_normalizer.py`
   and the O*NET implied-skill search are not written yet, so `esco_id` is always null
